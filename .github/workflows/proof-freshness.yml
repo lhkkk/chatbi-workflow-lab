@@ -23,15 +23,17 @@ jobs:
           python-version: '3.13'
       - run: python -m pip install uv==0.10.2
       - run: uv sync --frozen
-      - name: Verify current revision and synthetic response
+      - run: uv venv .venv-baseline --python 3.13
+      - run: uv pip install --python .venv-baseline/bin/python -r baseline/requirements.txt
+      - name: Verify current revision and real service path
         env:
+          CHATBI_DISABLE_LLM: "1"
           EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -eu
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           tree=$(git rev-parse 'HEAD^{tree}')
           npm test
-          result=$(uv run --frozen python -c 'from workflow_lab import sample_question; print(sample_question())')
-          test "$result" = '昨天从甲地到乙地的流量是多少？'
+          (cd baseline && ../.venv-baseline/bin/python -m pytest -q test_baseline.py)
           git diff --exit-code HEAD
           printf 'Verified revision %s, tree %s\n' "$EXPECTED" "$tree" >> "$GITHUB_STEP_SUMMARY"

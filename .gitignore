@@ -20,3 +20,17 @@
 !/specs/archive/
 !/specs/archive/*/
 !/specs/archive/*/*.md
+!/baseline/
+!/baseline/**/
+!/baseline/**/*.py
+!/baseline/requirements.txt
+!/baseline/prompts/scene_prompt.toml
+!/baseline/defaults.toml
+**/__pycache__/
+**/.venv*/
+**/log/
+**/logs/
+**/.env*
+**/*.ini
+**/*.xlsx
+**/*.csv

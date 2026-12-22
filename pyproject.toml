@@ -1,0 +1,17 @@
+[project]
+name = "chatbi-workflow-lab"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[dependency-groups]
+dev = ["build","mypy","pytest","ruff","setuptools>=69","wheel"]
+
+[tool.mypy]
+strict = true

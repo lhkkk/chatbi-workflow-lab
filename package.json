@@ -5,6 +5,6 @@
     "typecheck": "uv run --frozen mypy src tests",
     "lint": "uv run --frozen ruff check src tests",
     "build": "uv run --frozen python -m build --no-isolation --wheel",
-    "test": "uv run --frozen python -m pytest -q"
+    "test": "uv run --frozen python -m pytest -q tests"
   }
 }

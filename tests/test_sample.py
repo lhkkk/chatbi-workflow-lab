@@ -1,13 +1,15 @@
-import json
 from pathlib import Path
 
-from workflow_lab import sample_question
+import pytest
 
-
-def test_sample() -> None:
-    assert sample_question() == "昨天从甲地到乙地的流量是多少？"
+from workflow_lab import review_mode
 
 
 def test_independent_review() -> None:
-    config = Path("loopx-workflow.config.json")
-    assert json.loads(config.read_text())["authorization_mode"] == "independent"
+    assert review_mode(Path.cwd()) == "independent"
+
+
+def test_missing_policy_does_not_default_to_self_approval(tmp_path: Path) -> None:
+    with pytest.raises(KeyError):
+        (tmp_path / "loopx-workflow.config.json").write_text("{}")
+        review_mode(tmp_path)

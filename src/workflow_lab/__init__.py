@@ -1,5 +1,9 @@
-"""Synthetic input for the review exercise."""
+"""Repository checks for the ChatBI reference service."""
+
+import json
+from pathlib import Path
 
 
-def sample_question() -> str:
-    return "昨天从甲地到乙地的流量是多少？"
+def review_mode(root: Path) -> str:
+    config = json.loads((root / "loopx-workflow.config.json").read_text())
+    return str(config["authorization_mode"])

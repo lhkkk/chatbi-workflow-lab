@@ -1,0 +1,129 @@
+"""Replay the frozen examples, including legacy payloads, without a model account."""
+import json
+import re
+from pathlib import Path
+from typing import Any
+from unittest.mock import Mock, patch
+
+import pytest
+
+from workflow_lab.chatbi_algorithm import algorithm
+from workflow_lab.chatbi_orchestrator import orchestrator
+from workflow_lab.chatbi_protocol import Binding, normalize
+
+spec = Path("specs/features/basic-chat/04-contract.md").read_text()
+legacy, normal, degraded, error, denied = [
+    json.loads(block) for block in re.findall(r"`{3}json\n(.*?)\n`{3}", spec, re.S)
+]
+A = legacy["user_input"]
+B = "昨天从甲地流向乙地的流量"
+valid = Binding("tester", ("甲地", "乙地"), "synthetic")
+headers = {"Authorization": "Bearer synthetic"}
+path = "/task/process"
+internal = "/algorithm/analyze"
+
+
+@pytest.mark.parametrize("snake", [True, False])
+@pytest.mark.parametrize("question,event,expected", [
+    (A, 200, normal), (A, 401, degraded), (B, 401, error), (A, 403, denied)
+])
+def test_snapshots(snake: bool, question: str, event: int, expected: dict[str, Any]) -> None:
+    identity = valid if event != 403 else Binding("limited", ("甲地",), "synthetic")
+    model = Mock(return_value=(event, normal["results"][0]))
+    algo = algorithm(identity, [identity], [model]).test_client()
+    seen = []
+
+    def send(body: dict[str, Any], token: str) -> tuple[int, Any]:
+        assert token == identity.token and "auth" not in body
+        reply = algo.post(internal, json=body, headers=headers)
+        seen.append(reply.json)
+        return reply.status_code, reply.json
+
+    api = orchestrator(identity, send).test_client()
+    body = dict(legacy, user_input=question)
+    for client, url in [(algo, internal), (api, path)]:
+        r = client.post(url, json=body if snake else normalize(body), headers=headers)
+        assert r.status_code == 200
+        assert r.json["requestId"]
+        assert r.json == dict(expected, requestId=r.json["requestId"])
+    assert seen == ([] if event == 403 else [r.json])
+    assert model.call_count == (0 if event == 403 else 2)
+    if event == 200:
+        assert r.json["questions"][0] == normal["analysisResult"]
+        assert r.json["intermediateResult"]["attributes"]["时间"] == "昨天"
+
+
+def test_validation() -> None:
+    model = Mock()
+    send = Mock()
+    for client, url in [(algorithm(valid,[valid],[model]).test_client(),internal),
+                        (orchestrator(valid, send).test_client(),path)]:
+        for bad in [{"userInput":"x"}, {"user_input":" "}, {"questions":[1]},
+                    {"historyChat":[{}]}, {"sessionId":""}, {"status_code":True},
+                    {"intermediate_result":{"missingAttributes":[], "missing_attributes":["时间"]}},
+                    *[{"status_code":i} for i in range(200,206)]]:
+            r = client.post(url,json={**legacy,**bad},headers=headers)
+            assert (r.status_code,r.json["statusCode"]) == (200,400)
+        for code,reply in [(405,client.get(url)),(415,client.post(url, data="x",headers=headers)),
+                           (400,client.post(url,data="{",content_type="application/json",headers=headers))]:
+            assert (reply.status_code,reply.json["statusCode"]) == (code,400)
+    model.assert_not_called()
+    send.assert_not_called()
+
+
+def test_identity() -> None:
+    spy = Mock()
+    other = Binding("other",valid.endpoints,valid.token)
+    with patch("workflow_lab.chatbi_algorithm.candidate") as rule:
+        for table,auth in [([valid],{}),([valid],{"Authorization":"Bearer unknown"}),
+                           ([valid,other],headers),([other],headers),([],headers)]:
+            api = algorithm(valid,table,[spy]).test_client()
+            r = api.post(internal,json=legacy,headers=auth)
+            assert (r.status_code,r.json["statusCode"]) == (401,403)
+        for user in [Binding("",(),""), Binding("x",("乙地",),"x")]:
+            r = orchestrator(user,spy).test_client().post(path,json=dict(legacy,userId="tester"))
+            assert r.json["statusCode"] == 403
+        rule.assert_not_called()
+        spy.assert_not_called()
+
+
+@pytest.mark.parametrize("event,category",[(401,"auth_failed"),(503,"upstream_5xx"),
+                                         (TimeoutError(),"timeout"),(200,"unavailable"),
+                                         (ValueError(),"unavailable")])
+def test_failures(event: Any, category: str) -> None:
+    first = Mock(return_value=(200,dict(normal["results"][0],attributes={"时间":"前天"})))
+    fail = Mock(side_effect=event if isinstance(event,Exception) else None,return_value=(event,{}))
+    last = Mock()
+    api = algorithm(valid,[valid],[first,fail,last]).test_client()
+    for q,expected in [(A,degraded),(B,error)]:
+        r = api.post(internal,headers=headers,json=dict(legacy,user_input=q)).json
+        assert r["modelStatus"]=="failed" and r["modelError"]==category
+        assert r["results"]==expected["results"]
+        assert r["statusCode"]==expected["statusCode"]
+    assert first.call_count == fail.call_count == 2
+    last.assert_not_called()
+
+
+def test_gateway_and_lists() -> None:
+    for fault,http in [(TimeoutError(),504),((200,{}),502),((401,denied),200)]:
+        api=orchestrator(valid,Mock(side_effect=[fault])).test_client()
+        r=api.post(path,json=legacy)
+        assert r.status_code==http
+        assert r.json["modelStatus"]==("not_called" if http==200 else None)
+        assert r.json["statusCode"]==(403 if http==200 else 500)
+    def double(body:dict[str,Any], token:str)->tuple[int,Any]:
+        return 200,dict(normal,requestId=body["requestId"],results=normal["results"]*2,questions=normal["questions"]*2)
+    client=orchestrator(valid,double).test_client()
+    old=client.post(path,json=legacy).json
+    assert old["error"]["code"]=="MULTI_RESULT_UNSUPPORTED" and not old["results"] and not old["questions"]
+    assert len(client.post(path,json=legacy,headers={"X-ChatBI-Results":"list"}).json["results"])==2
+
+
+def test_metrics() -> None:
+    from workflow_lab.chatbi_eval import evaluate
+    from copy import deepcopy
+    actual=deepcopy(normal)
+    actual["results"][0]["attributes"]["时间"]="前天"
+    record=evaluate(200,actual,normal["results"][0])
+    assert record==dict(service_success=True,model_success=True,fields_match=False,semantic_match=True)
+    assert not evaluate(200,degraded,normal["results"][0])["model_success"]

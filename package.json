@@ -2,6 +2,7 @@
   "name": "chatbi-workflow-lab",
   "private": true,
   "scripts": {
+    "verify": "npm run typecheck && npm run lint && npm run build && npm test",
     "typecheck": "uv run --frozen mypy src tests",
     "lint": "uv run --frozen ruff check src tests",
     "build": "uv run --frozen python -m build --no-isolation --wheel",

@@ -2,6 +2,12 @@
 
 公开练习项目。仅使用虚构地点和合成问题，演练从需求评审到分支合入的过程。请勿上传真实问题、模型密钥、日志或工作区配置。
 
+## 当前 Feature 与基线
+
+- 当前基线为 `main`。历史任务中的旧仓库链接、旧契约与 `independent`/第二审批账号说明已过期，不再适用于本仓库；本仓库以 `single_owner` 配置和本 README 为准。
+- 首个 Feature 为 [basic-chat V1 规格](specs/features/basic-chat/00-INDEX.md)：单轮提问三服务贯通与模型降级展示；当前契约状态为 `DRAFT`，待负责人亲自完成 Gate 1 审批，尚未授权业务代码实现。
+- `reference/chatbi-1.3` 分支与 PR #1 仅保留为 ChatBI 1.3 参考实现，不作为 `main` 的功能依赖，也不并入本次 `basic-chat`。
+
 ## 在本地检查
 
 使用 Python 3.11 以上版本、uv 和 npm。无需模型账号。

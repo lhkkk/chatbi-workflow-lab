@@ -1,4 +1,9 @@
 {
   "schema_version": "loopx_workflow_config_v0",
-  "authorization_mode": "independent"
+  "authorization_mode": "single_owner",
+  "single_owner_risk_acceptance": {
+    "accepted_by": "lhkkk",
+    "accepted_at": "2026-12-23T06:51:07Z"
+  },
+  "authorization_mode_epoch": "2026-12-23T06:51:07.188Z#e425fcba1da3"
 }

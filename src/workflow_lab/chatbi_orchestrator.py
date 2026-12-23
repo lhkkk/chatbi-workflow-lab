@@ -42,7 +42,28 @@ def adapt(binding: Binding, body: Data, reply: Data) -> Data:
         return expected
     if code == 202:
         clarification = reply["clarification"]
-        if not clarification["needed"] or reply["results"] or reply["questions"]:
+        if (
+            not clarification["needed"]
+            or reply["results"]
+            or reply["questions"]
+            or reply["resultType"] != "clarification"
+            or reply["error"] is not None
+            or reply["analysisResult"] != clarification["question"]
+            or not isinstance(clarification["missingSlots"], list)
+            or not isinstance(clarification["preservedSlots"], dict)
+        ):
+            raise ValueError
+        for slots in (
+            clarification["preservedSlots"],
+            reply["intermediateResult"]["attributes"],
+        ):
+            if any(
+                slots[k] not in binding.endpoints
+                for k in ("本端", "对端")
+                if k in slots
+            ):
+                return envelope(403, state, failure)
+        if reply["degraded"] or reply["candidateOnly"]:
             raise ValueError
         return reply
     items = reply["results"]

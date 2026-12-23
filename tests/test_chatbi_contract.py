@@ -167,12 +167,16 @@ def test_gateway_and_lists() -> None:
         assert r.get_json()["modelStatus"] == ("not_called" if http == 200 else None)
         assert r.get_json()["statusCode"] == (403 if http == 200 else 500)
 
+    from workflow_lab.chatbi_algorithm import synthetic
+
+    reverse = synthetic("昨天乙地到甲地的流出流量")[1]
+
     def double(body: dict[str, Any], token: str) -> tuple[int, Any]:
         return 200, dict(
             normal,
             requestId=body["requestId"],
-            results=normal["results"] * 2,
-            questions=normal["questions"] * 2,
+            results=[*normal["results"], reverse],
+            questions=[*normal["questions"], reverse["standardQuestion"]],
         )
 
     client = orchestrator(valid, double).test_client()
@@ -182,14 +186,11 @@ def test_gateway_and_lists() -> None:
         and not old["results"]
         and not old["questions"]
     )
-    assert (
-        len(
-            client.post(
-                path, json=legacy, headers={"X-ChatBI-Results": "list"}
-            ).get_json()["results"]
-        )
-        == 2
-    )
+    full = client.post(
+        path, json=legacy, headers={"X-ChatBI-Results": "list"}
+    ).get_json()
+    assert full["results"] == [*normal["results"], reverse]
+    assert full["questions"] == [*normal["questions"], reverse["standardQuestion"]]
 
 
 def test_metrics() -> None:
@@ -289,3 +290,72 @@ def test_injected_clarification_and_recheck() -> None:
     assert api.post(path, json=dict(legacy, user_input=B)).get_json()["clarification"][
         "missingSlots"
     ] == ["时间"]
+
+
+@pytest.mark.parametrize(
+    "event,category,code,message",
+    [
+        (401, "auth_failed", "MODEL_AUTH_FAILED", "模型鉴权失败"),
+        (TimeoutError(), "timeout", "MODEL_TIMEOUT", "模型请求超时"),
+        (503, "upstream_5xx", "MODEL_UPSTREAM_5XX", "模型服务异常"),
+        (200, "unavailable", "MODEL_UNAVAILABLE", "模型不可用"),
+        (
+            RuntimeError("fake-private"),
+            "unavailable",
+            "MODEL_UNAVAILABLE",
+            "模型不可用",
+        ),
+    ],
+)
+def test_two_layer_failures(event: Any, category: str, code: str, message: str) -> None:
+    fail = Mock(
+        side_effect=event if isinstance(event, Exception) else None,
+        return_value=(event, {}),
+    )
+    algo = algorithm(valid, [valid], [fail]).test_client()
+    replies = []
+
+    def send(body: dict[str, Any], token: str) -> tuple[int, Any]:
+        r = algo.post(internal, json=body, headers=headers)
+        replies.append(r.get_json())
+        return r.status_code, r.get_json()
+
+    api = orchestrator(valid, send).test_client()
+    for q, expected in [(A, degraded), (B, error)]:
+        r = api.post(path, json=dict(legacy, user_input=q))
+        snapshot = dict(
+            expected, requestId=r.get_json()["requestId"], modelError=category
+        )
+        if q == B:
+            snapshot.update(
+                analysisResult=message, error={"code": code, "message": message}
+            )
+        assert r.status_code == 200
+        assert replies[-1] == r.get_json() == snapshot
+    assert fail.call_count == 2
+
+
+def test_defaults_disabled_and_aliases() -> None:
+    api = algorithm(valid, [valid], []).test_client()
+    body = {
+        "userInput": A,
+        "history_chat": [{"role": "user", "content": "合成"}],
+        "primary_scene": None,
+    }
+    first = api.post(internal, json=body, headers=headers).get_json()
+    second = api.post(internal, json=body, headers=headers).get_json()
+    assert first["sessionId"] and first["sessionId"] != second["sessionId"]
+    assert first["modelStatus"] == "not_called" and first["statusCode"] == 500
+    assert first["error"]["code"] == "INTERNAL" and not first["results"]
+
+
+@pytest.mark.parametrize("field", ["sessionId", "requestId"])
+def test_bad_gateway_session(field: str) -> None:
+
+    def send(body: dict[str, Any], token: str) -> tuple[int, Any]:
+        result = dict(normal, requestId=body["requestId"])
+        result[field] = "another"
+        return 200, result
+
+    reply = orchestrator(valid, send).test_client().post(path, json=legacy)
+    assert reply.status_code == 502 and not reply.get_json()["results"]

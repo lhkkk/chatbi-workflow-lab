@@ -20,3 +20,5 @@
 !/specs/archive/
 !/specs/archive/*/
 !/specs/archive/*/*.md
+!/bin/
+!/bin/loopx-flow

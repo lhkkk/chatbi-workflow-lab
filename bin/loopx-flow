@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+tool=.local-tools/loopx-workflow
+pin=24b1870c8a80e17acb155b95ace0d8158464d954
+export LOOPX_USAGE_PING=0
+
+if [[ ${1:-} == setup && ! -e $tool ]]; then
+    git clone --no-checkout https://github.com/JustinIanAI/loopx-workflow.git "$tool"
+    git -C "$tool" checkout --detach "$pin"
+fi
+if [[ ! -x $tool/bin/loopx-flow ]]; then
+    echo 'Run bin/loopx-flow setup to install LoopX Workflow.' >&2
+    exit 1
+fi
+if [[ $(git -C "$tool" rev-parse HEAD) != "$pin" ]] ||
+   ! git -C "$tool" diff --quiet HEAD --; then
+    echo "Expected a clean LoopX Workflow checkout at $pin." >&2
+    exit 1
+fi
+if [[ ${1:-} == setup ]]; then
+    mkdir -p specs/{features,archive} docs/{design,guides} tests/unit/issues scripts skills
+    exit 0
+fi
+exec "$tool/bin/loopx-flow" "$@"

@@ -21,3 +21,19 @@ npm test
 3. 实现后复查最新提交、自动检查和反例。由独立评审人完成 GitHub 评审，再按 Gate 2 流程合入。
 
 Four Gates 运行类型检查、静态检查、构建和测试。Proof Freshness 在当前提交上重新运行测试，核对提交、目录树和样例输出。自动检查不能代替人工批准。
+
+## LoopX Workflow 接入
+
+在仓库根目录使用 Bash、Git、Node.js >= 22.22.3、已登录的 gh 和 LoopX CLI（本次验证为 2.3.0）。先完成上面的 uv 同步。首次使用 Codex 时，在对应的 Codex 环境安装技能。
+
+```sh
+loopx workflow-skills --install
+loopx slash-commands --install --surface codex
+bin/loopx-flow setup
+bin/loopx-flow doctor
+npm run verify
+```
+
+setup 将上游工具检出到忽略的 `.local-tools/loopx-workflow`，校验固定提交 `24b1870` 并补齐本地目录。已有工具版本不符或跟踪文件有修改时会停止。只从受信任的本地检出运行。setup 不改 Git 钩子。若需本地提交保护，将工具的 `scripts/git-hooks/pre-commit` 接入当前工作树的钩子链，保留已有钩子。
+
+doctor 检查环境和 main 保护。另行核对授权模式为 independent、分支保护检查通过，并查看警告。verify 运行四项工程检查。两者都不能替代 Feature 的契约校验或独立审批。仅在已有获授权的特性和登记 Goal 时，运行 `bin/loopx-flow status --next <feature> --format json` 核对目标、分支和漂移。运行态和工具副本留在本地。

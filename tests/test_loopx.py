@@ -9,6 +9,6 @@ def test_workflow_entrypoint(tmp_path: Path) -> None:
     copy.parent.mkdir()
     copy.write_bytes(entry.read_bytes())
     copy.chmod(0o755)
-    result = run([copy, "doctor"], cwd=tmp_path, capture_output=True, text=True)
+    result = run([copy, "doctor"], check=False, cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode != 0
     assert "bin/loopx-flow setup" in result.stderr

@@ -10,38 +10,17 @@ from flask import Flask, request
 from workflow_lab.chatbi_protocol import (
     DIRECT,
     FLOW,
-    STANDARD,
     Binding,
     Data,
     envelope,
     local_binding,
     read_input,
+    result_for,
     service,
+    valid_result,
 )
 
 Model = Callable[[str], tuple[int, Data]]
-
-
-def result_for(time: str, source: str, target: str) -> Data:
-    return {
-        "standardQuestion": f"查询{time}从{source}流向{target}的流出流量",
-        "physicalFlow": {"from": source, "to": target},
-        "view": {
-            "local": source,
-            "remote": target,
-            "direction": "outflow",
-            "localType": None,
-            "remoteType": None,
-        },
-        "scenario": {"level1": None, "level2": None, "level3": None},
-        "attributes": {
-            "时间": time,
-            "本端": source,
-            "对端": target,
-            "流向": "流出",
-            "数据类型": "流量",
-        },
-    }
 
 
 def candidate(text: str) -> Data | None:
@@ -52,22 +31,6 @@ def candidate(text: str) -> Data | None:
 def synthetic(text: str) -> tuple[int, Data]:
     match = DIRECT.fullmatch(text) or FLOW.fullmatch(text)
     return (200, result_for(*match.groups())) if match else (400, {})
-
-
-def valid_result(item: Data) -> bool:
-    # Only known synthetic fields may cross the service boundary.
-    try:
-        match = STANDARD.fullmatch(item["standardQuestion"])
-        if not match:
-            return False
-        expected = result_for(match[1], match[2], match[3])
-        attrs = item["attributes"]
-        if attrs["时间"] not in ("昨天", "今天", "前天"):
-            return False
-        expected["attributes"]["时间"] = attrs["时间"]
-        return item == expected
-    except (KeyError, TypeError):
-        return False
 
 
 def run_models(text: str, models: Sequence[Model]) -> tuple[Data | None, str | None]:

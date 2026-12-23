@@ -7,9 +7,9 @@ from typing import Any
 from unittest.mock import Mock, patch
 
 import pytest
-from workflow_lab.chatbi_orchestrator import orchestrator
 
 from workflow_lab.chatbi_algorithm import algorithm
+from workflow_lab.chatbi_orchestrator import orchestrator
 from workflow_lab.chatbi_protocol import Binding, normalize
 
 spec = Path("specs/features/basic-chat/04-contract.md").read_text()
@@ -64,7 +64,7 @@ def test_validation() -> None:
         (algorithm(valid, [valid], [model]).test_client(), internal),
         (orchestrator(valid, send).test_client(), path),
     ]:
-        for bad in [
+        invalid: list[dict[str, Any]] = [
             {"userInput": "x"},
             {"user_input": " "},
             {"questions": [1]},
@@ -78,7 +78,8 @@ def test_validation() -> None:
                 }
             },
             *[{"status_code": i} for i in range(200, 206)],
-        ]:
+        ]
+        for bad in invalid:
             r = client.post(url, json={**legacy, **bad}, headers=headers)
             assert (r.status_code, r.get_json()["statusCode"]) == (200, 400)
         for code, reply in [
@@ -133,7 +134,13 @@ def test_identity() -> None:
 )
 def test_failures(event: Any, category: str) -> None:
     first = Mock(
-        return_value=(200, dict(normal["results"][0], attributes={"时间": "前天"}))
+        return_value=(
+            200,
+            dict(
+                normal["results"][0],
+                attributes={**normal["results"][0]["attributes"], "时间": "前天"},
+            ),
+        )
     )
     fail = Mock(
         side_effect=event if isinstance(event, Exception) else None,
@@ -200,3 +207,85 @@ def test_metrics() -> None:
         "semantic_match": True,
     }
     assert not evaluate(200, degraded, normal["results"][0])["model_success"]
+
+
+def test_health_and_session_isolation() -> None:
+    from workflow_lab.chatbi_algorithm import synthetic
+
+    for offline in (True, False):
+        client = orchestrator(valid, Mock(), disabled=offline).test_client()
+        assert client.get("/task/health").get_json() == {"llmDisabled": offline}
+
+    def send(body: dict[str, Any], token: str) -> tuple[int, Any]:
+        assert not body["historyInput"] and not body["questions"]
+        result = synthetic(body["userInput"])[1]
+        return 200, dict(
+            normal,
+            requestId=body["requestId"],
+            sessionId=body["sessionId"],
+            analysisResult=result["standardQuestion"],
+            results=[result],
+            questions=[result["standardQuestion"]],
+            intermediateResult=dict(
+                normal["intermediateResult"], attributes=result["attributes"]
+            ),
+        )
+
+    one = orchestrator(valid, send).test_client()
+    two = orchestrator(Binding("second", ("甲地", "丙地"), "other"), send).test_client()
+    ids = set()
+    for client, sid, time in [
+        (one, "s1", "昨天"),
+        (one, "s2", "前天"),
+        (two, "s1", "今天"),
+        (one, "s1", "今天"),
+    ]:
+        body = dict(
+            legacy,
+            session_id=sid,
+            user_input=A.replace("昨天", time),
+            history_input=[{"role": "user", "content": "无关"}],
+        )
+        r = client.post(path, json=body).get_json()
+        assert r["sessionId"] == sid
+        assert (
+            (time in r["analysisResult"]) if client is one else r["statusCode"] == 403
+        )
+        ids.add(r["requestId"])
+    assert len(ids) == 4
+
+
+def test_injected_clarification_and_recheck() -> None:
+    from workflow_lab.chatbi_algorithm import synthetic
+
+    def send(body: dict[str, Any], token: str) -> tuple[int, Any]:
+        if body["userInput"] == A:
+            return 200, dict(
+                normal,
+                requestId=body["requestId"],
+                results=[synthetic("昨天甲地到丙地的流出流量")[1]],
+            )
+        return 200, dict(
+            normal,
+            requestId=body["requestId"],
+            statusCode=202,
+            resultType="clarification",
+            analysisResult="何时？",
+            results=[],
+            questions=[],
+            clarification={
+                "needed": True,
+                "question": "何时？",
+                "missingSlots": ["时间"],
+                "preservedSlots": {"本端": "甲地"},
+            },
+        )
+
+    api = orchestrator(valid, send).test_client()
+    r = api.post(path, json=legacy).get_json()
+    assert (
+        r["statusCode"] == 403 and not r["results"] and r["modelStatus"] == "succeeded"
+    )
+    assert api.post(path, json=dict(legacy, user_input=B)).get_json()["clarification"][
+        "missingSlots"
+    ] == ["时间"]

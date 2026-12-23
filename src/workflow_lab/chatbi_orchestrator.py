@@ -1,0 +1,117 @@
+"""Single-turn compatibility boundary. No history store or downstream actions."""
+
+import logging
+from collections.abc import Callable
+from http.client import HTTPException
+
+from flask import Flask, request
+
+from workflow_lab.chatbi_http import analyze
+from workflow_lab.chatbi_protocol import (
+    DEGRADED,
+    FAILURES,
+    Binding,
+    Data,
+    envelope,
+    local_binding,
+    read_input,
+    service,
+    valid_result,
+)
+
+Sender = Callable[[Data, str], tuple[int, Data]]
+
+
+def adapt(binding: Binding, body: Data, reply: Data) -> Data:
+    for key in ("sessionId", "requestId"):
+        if body[key] != reply[key]:
+            raise ValueError
+    code, state, failure = (
+        reply["statusCode"],
+        reply["modelStatus"],
+        reply["modelError"],
+    )
+    if state not in ("failed", "succeeded", "not_called") or (
+        failure not in FAILURES if state == "failed" else failure is not None
+    ):
+        raise ValueError
+    if code in (400, 403, 500):
+        expected = envelope(code, state, failure)
+        if expected != reply:
+            raise ValueError
+        return expected
+    if code == 202:
+        clarification = reply["clarification"]
+        if not clarification["needed"] or reply["results"] or reply["questions"]:
+            raise ValueError
+        return reply
+    items = reply["results"]
+    if code != 203 or state == "not_called" or not isinstance(items, list) or not items:
+        raise ValueError
+    for item in items:
+        if not binding.permits(item):
+            return envelope(403, state, failure)
+        if not valid_result(item):
+            raise ValueError
+    expected = envelope(203, state, failure, items[0])
+    expected["results"] = items
+    expected["questions"] = [
+        (DEGRADED + "：" if failure else "") + item["standardQuestion"]
+        for item in items
+    ]
+    if reply != expected:
+        raise ValueError
+    if len(items) > 1 and request.headers.get("X-ChatBI-Results") != "list":
+        return envelope(
+            400,
+            state,
+            failure,
+            problem=("MULTI_RESULT_UNSUPPORTED", "请使用支持多结果的客户端"),
+        )
+    return expected
+
+
+def orchestrator(
+    binding: Binding, send: Sender = analyze, *, disabled: bool = True
+) -> Flask:
+
+    app = service(__name__)
+
+    @app.get("/task/health")
+    def health() -> Data:
+        return {"llmDisabled": disabled}
+
+    @app.post("/task/process")
+    def process() -> tuple[Data, int]:
+        try:
+            body = read_input(internal=False)
+        except (ValueError, TypeError):
+            return envelope(400), 200
+        if not binding.allows(body["userInput"]):
+            return envelope(403), 200
+        try:
+            http, reply = send(body, binding.token)
+            if http == 401:
+                return envelope(403), 200
+            if http != 200:
+                return envelope(500, None), 502
+            return adapt(binding, body, reply), 200
+        except TimeoutError:
+            return envelope(500, None), 504
+        except (
+            HTTPException,
+            OSError,
+            KeyError,
+            ValueError,
+            TypeError,
+            IndexError,
+            AttributeError,
+        ):
+            return envelope(500, None), 502
+
+    return app
+
+
+if __name__ == "__main__":
+    logging.getLogger("werkzeug").disabled = True
+    orchestrator(local_binding()).run(host="127.0.0.1", port=8001)

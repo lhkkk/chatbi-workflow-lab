@@ -1,6 +1,6 @@
 # Feature Contract & Tasks: basic-chat
 
-- **Contract-Status**: DRAFT (Pending Approval)
+- **Contract-Status**: FROZEN & APPROVED
 - **Feature Branch**: feature/basic-chat
 - **LoopX Goal**: basic-chat-goal
 

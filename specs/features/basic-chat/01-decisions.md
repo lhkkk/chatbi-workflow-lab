@@ -1,6 +1,6 @@
 # basic-chat 架构决策
 
-- **Status**: DRAFT (Pending Human Approval)
+- **Status**: APPROVED BY HUMAN (lhkkk@2026-12-23 09:22:02)
 
 本文件记录 V1 `basic-chat` 的实现取舍与边界，接口字段以[契约草稿](04-contract.md)为准，待人类负责人按 `single_owner` 模式完成 Gate 1 审批。
 

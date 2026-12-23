@@ -5,8 +5,8 @@
 - **Feature Name**: `basic-chat`
 - **Branch**: `feature/basic-chat`
 - **LoopX Goal**: `basic-chat-goal`
-- **Current Status**: `DRAFT (Pending Gate 1)`
-- **Contract Status**: `DRAFT (Pending Approval)`
+- **Current Status**: APPROVED (Stage 5 TDD Ready)
+- **Contract Status**: FROZEN & APPROVED
 
 ## 仓库与审批模式说明
 

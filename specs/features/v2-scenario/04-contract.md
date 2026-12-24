@@ -3,8 +3,7 @@
 - **Contract-Status**: DRAFT (Pending Gate 1 Approval, SPEC Round 3)
 - **Feature Branch**: `feature/v2-scenario`
 - **LoopX Goal**: `v2-scenario-goal`
-- **Allowed Write Scope**: `specs/features/v2-scenario/*.md`
-- **Gate 1 后计划写入范围（未生效，须另行授权）**: `src/workflow_lab/chatbi_*.py`, `tests/test_chatbi_*.py`, `specs/features/v2-scenario/05-evidence.md`
+- **Allowed Write Scope**: `src/workflow_lab/chatbi_*.py`, `tests/test_chatbi_*.py`, `specs/features/v2-scenario/05-evidence.md`
 
 > 本文件为 SPEC 第 3 轮送审草稿，按 DeepSeek 第 2 轮复核清单集中修订（SPEC 第 1、2 轮证据快照留于 `05-evidence.md`）。Gate 1 未由负责人正式批准前不冻结契约、不开发业务代码。已确认事实 F1–F8 与待确认口径 P1–P8 分离；三级分类名称严格复用参考分支映射，不臆造新分类。
 
@@ -19,7 +18,7 @@
 
 **In scope**：按一级/二级/三级分别给出可核对的预期与实际结果字段、父子一致性、明确命中、歧义补问、未知/错误、模型失败与权限边界的合成验收用例；准备 LoopX 规格与测试计划、独立 Goal、特性分支与 Draft PR。
 
-**Allowed Write Scope（本轮）**：`specs/features/v2-scenario/*.md`（与 `v2-scenario-goal` 的 `coordination.write_scope` 一致）。
+**阶段边界**：送审前仅可编写 `specs/features/v2-scenario/*.md`。Gate 1 由负责人批准并完成冻结后，开发仅限文首列明的源码、测试及证据页。保留 V1 既有测试及断言，新增 V2 测试使用独立文件。
 
 **Out of scope**：不执行 SQL/不连生产库/不自动提交下游；不调用真实模型、不使用 41 条真实样本与真实凭据；不改 V1 归档记录、不复活 `basic-chat-goal`、不改 `reference/chatbi-1.3`、README、工作流配置或分支保护；不提前实现 V3 属性抽取与权限视角转换、V4 多轮会话恢复、V5 标准问题生成、V6 批量评测与缺陷迭代。
 

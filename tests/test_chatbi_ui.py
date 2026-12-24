@@ -1,9 +1,12 @@
 """Drive Streamlit through real loopback HTTP with a synthetic model."""
 
+import json
 import logging
 import socket
 from collections.abc import Iterator
 from contextlib import contextmanager
+from http.client import HTTPException
+from pathlib import Path
 from threading import Thread
 from typing import Any
 from unittest.mock import patch
@@ -16,7 +19,7 @@ from werkzeug.serving import make_server
 from workflow_lab import chatbi_http
 from workflow_lab.chatbi_algorithm import algorithm, synthetic
 from workflow_lab.chatbi_orchestrator import orchestrator
-from workflow_lab.chatbi_protocol import DEGRADED, Binding, Data
+from workflow_lab.chatbi_protocol import DEGRADED, Binding, Data, local_binding
 
 
 @contextmanager
@@ -138,3 +141,82 @@ def test_page(
         "Traceback",
     ):
         assert marker not in out + err + caplog.text
+
+
+@pytest.mark.parametrize(
+    "payload,expected",
+    [
+        (
+            {
+                "requestId": "r1",
+                "resultType": "error",
+                "error": {"message": "模型鉴权失败"},
+            },
+            "模型鉴权失败",
+        ),
+        (
+            {
+                "requestId": "r1",
+                "resultType": "rejected",
+                "error": {"message": "权限不足"},
+            },
+            "权限不足",
+        ),
+        ({"requestId": "r1", "resultType": "unknown"}, "服务异常"),
+    ],
+)
+def test_render_error_text(payload: Data, expected: str) -> None:
+    script = (
+        "import json\n"
+        "from workflow_lab.chatbi_web import render\n"
+        f"render(json.loads({json.dumps(payload, ensure_ascii=False)!r}))\n"
+    )
+    page = AppTest.from_string(script).run()
+    assert not page.exception
+    assert page.error[0].value == expected
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [HTTPException("401"), OSError("5xx"), TimeoutError("unavailable")],
+)
+def test_page_unavailable_text(
+    monkeypatch: pytest.MonkeyPatch, fault: Exception
+) -> None:
+    monkeypatch.setenv("CHATBI_ISOLATED", "1")
+    monkeypatch.setenv("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
+    with patch("workflow_lab.chatbi_web.process", side_effect=fault):
+        page = AppTest.from_file("../src/workflow_lab/chatbi_web.py").run()
+        assert not page.exception
+        page.chat_input[0].set_value("昨天甲地到乙地的流出流量").run()
+        assert not page.exception
+        assert page.error[0].value == "服务异常，请稍后重试"
+
+
+def test_page_isolation_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CHATBI_ISOLATED", raising=False)
+    monkeypatch.setenv("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
+    page = AppTest.from_file("../src/workflow_lab/chatbi_web.py").run()
+    assert not page.exception
+    assert page.error[0].value == "请先确认本机单用户隔离"
+    assert not page.chat_input
+
+
+def test_loopback_startup_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    src = Path("src/workflow_lab")
+    assert 'host="127.0.0.1"' in (src / "chatbi_algorithm.py").read_text()
+    assert 'host="127.0.0.1"' in (src / "chatbi_orchestrator.py").read_text()
+    assert "127.0.0.1" in (src / "chatbi_web.py").read_text()
+    assert "CHATBI_SIMULATE" in (src / "chatbi_algorithm.py").read_text()
+    monkeypatch.delenv("CHATBI_ISOLATED", raising=False)
+    with pytest.raises(RuntimeError):
+        local_binding()
+    monkeypatch.setenv("CHATBI_ISOLATED", "1")
+    monkeypatch.setenv("CHATBI_SUBJECT", "tester")
+    monkeypatch.setenv("CHATBI_ENDPOINTS", "甲地,乙地")
+    monkeypatch.setenv("CHATBI_TOKEN", "fake-bearer")
+    binding = local_binding()
+    assert binding.subject == "tester"
+    assert binding.endpoints == ("甲地", "乙地")
+    assert binding.token == "fake-bearer"
+    assert binding.allows("昨天甲地到乙地的流出流量")

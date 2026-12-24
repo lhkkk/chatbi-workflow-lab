@@ -5,7 +5,7 @@ import os
 from collections.abc import Callable, Sequence
 from secrets import compare_digest
 
-from flask import Flask, request
+from flask import Flask, g, request
 
 from workflow_lab.chatbi_protocol import (
     DIRECT,
@@ -57,12 +57,8 @@ def algorithm(
 ) -> Flask:
     app = service(__name__)
 
-    @app.post("/algorithm/analyze")
-    def analyze() -> tuple[Data, int]:
-        try:
-            body = read_input(internal=True)
-        except (ValueError, TypeError):
-            return envelope(400), 200
+    @app.before_request
+    def authenticate() -> tuple[Data, int] | None:
         supplied = request.headers.get("Authorization", "").encode()
         matches = [
             b
@@ -72,8 +68,17 @@ def algorithm(
         ]
         if matches != [instance]:
             return envelope(403), 401
+        g.binding = matches[0]
+        return None
+
+    @app.post("/algorithm/analyze")
+    def analyze() -> tuple[Data, int]:
+        try:
+            body = read_input(internal=True)
+        except (ValueError, TypeError):
+            return envelope(400), 200
         text = body["userInput"]
-        if not matches[0].allows(text):
+        if not g.binding.allows(text):
             return envelope(403), 200
         if not models:
             return envelope(500), 200

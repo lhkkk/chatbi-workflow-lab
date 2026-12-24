@@ -41,21 +41,31 @@ def adapt(binding: Binding, body: Data, reply: Data) -> Data:
             raise ValueError
         return expected
     if code == 202:
-        clarification = reply["clarification"]
+        if state not in ("not_called", "succeeded") or failure is not None:
+            raise ValueError
+        clarification = reply.get("clarification")
         if (
-            not clarification["needed"]
-            or reply["results"]
-            or reply["questions"]
-            or reply["resultType"] != "clarification"
-            or reply["error"] is not None
-            or reply["analysisResult"] != clarification["question"]
+            not isinstance(clarification, dict)
+            or set(clarification)
+            != {"needed", "question", "missingSlots", "preservedSlots"}
+            or clarification["needed"] is not True
+            or not isinstance(clarification["question"], str)
+            or not clarification["question"]
             or not isinstance(clarification["missingSlots"], list)
+            or not all(
+                isinstance(slot, str) and slot for slot in clarification["missingSlots"]
+            )
             or not isinstance(clarification["preservedSlots"], dict)
+            or not all(
+                isinstance(key, str) and isinstance(value, str)
+                for key, value in clarification["preservedSlots"].items()
+            )
         ):
             raise ValueError
+        expected = envelope(202, state, failure, clarification=clarification)
         for slots in (
             clarification["preservedSlots"],
-            reply["intermediateResult"]["attributes"],
+            expected["intermediateResult"]["attributes"],
         ):
             if any(
                 slots[k] not in binding.endpoints
@@ -63,9 +73,9 @@ def adapt(binding: Binding, body: Data, reply: Data) -> Data:
                 if k in slots
             ):
                 return envelope(403, state, failure)
-        if reply["degraded"] or reply["candidateOnly"]:
+        if reply != expected:
             raise ValueError
-        return reply
+        return expected
     items = reply["results"]
     if code != 203 or state == "not_called" or not isinstance(items, list) or not items:
         raise ValueError
@@ -117,17 +127,9 @@ def orchestrator(
             if http != 200:
                 return envelope(500, None), 502
             return adapt(binding, body, reply), 200
-        except TimeoutError:
+        except (TimeoutError, OSError, HTTPException):
             return envelope(500, None), 504
-        except (
-            HTTPException,
-            OSError,
-            KeyError,
-            ValueError,
-            TypeError,
-            IndexError,
-            AttributeError,
-        ):
+        except (KeyError, ValueError, TypeError, IndexError, AttributeError):
             return envelope(500, None), 502
 
     return app

@@ -169,10 +169,16 @@ def envelope(
     failure: str | None = None,
     result: Data | None = None,
     problem: tuple[str, str] | None = None,
+    clarification: Data | None = None,
 ) -> Data:
     candidate = result is not None and status == "failed"
     error = None
-    if result is None:
+    questions: list[str] = []
+    if clarification is not None:
+        kind = "clarification"
+        message = clarification["question"]
+        questions = []
+    elif result is None:
         key, message = problem or (
             FAILURES[failure] if failure and code == 500 else ERRORS[code]
         )
@@ -184,6 +190,9 @@ def envelope(
         kind = "degraded_candidate" if candidate else "normal"
         message = DEGRADED if candidate else question
         questions = [DEGRADED + "：" + question if candidate else question]
+    new_task = (code == 203 and status in ("succeeded", "failed")) or (
+        code == 500 and status == "failed"
+    )
     return {
         "sessionId": g.session,
         "requestId": g.rid,
@@ -193,7 +202,7 @@ def envelope(
         "secondaryScene": "",
         "thirdScene": "",
         "thirdSceneConfidence": None,
-        "isNewTask": code in (203, 500) and status is not None,
+        "isNewTask": new_task,
         "intermediateResult": {
             "attributes": result["attributes"] if result else {},
             "missingAttributes": [],
@@ -205,7 +214,8 @@ def envelope(
         "modelError": failure,
         "degraded": candidate,
         "candidateOnly": candidate,
-        "clarification": {
+        "clarification": clarification
+        or {
             "needed": False,
             "question": None,
             "missingSlots": [],

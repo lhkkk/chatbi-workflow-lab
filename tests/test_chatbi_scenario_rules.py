@@ -5,8 +5,13 @@ from pathlib import Path
 
 import pytest
 
+from workflow_lab.chatbi_protocol import Binding
 from workflow_lab.chatbi_scenario import (
+    ANOMALY_KEYWORDS,
+    FLOW_KEYWORDS,
     SCENE_MAPPING,
+    ScenarioEngine,
+    StubDirectives,
     classify_level1,
     classify_level2,
     classify_level3,
@@ -83,6 +88,56 @@ def test_mapping_covers_all_branches() -> None:
                 assert validate_scene_mapping(primary, secondary, third)
     assert not validate_scene_mapping("流量流向分析", "地域流量分析", "终端用户")
     assert not validate_scene_mapping("异常流量分析", "地域流量分析", "地市")
+
+
+def test_reference_keyword_sets_complete() -> None:
+    for word in (
+        "客户", "地域", "省份", "idc", "城域网", "man", "专线", "top", "top10",
+        "top20", "top1000", "排名", "清单", "详情", "topip", "结算详情",
+        "结算数据", "细分", "剔除", "对应", "经过",
+    ):
+        assert word in FLOW_KEYWORDS
+    assert "cdntype" in ANOMALY_KEYWORDS
+
+
+@pytest.mark.parametrize(
+    "text,primary",
+    [
+        ("昨天甲地到乙地客户top10", "流量流向分析"),
+        ("昨天甲地到乙地区域清单", "流量流向分析"),
+        ("昨天甲地结算详情数据", "流量流向分析"),
+        ("昨天甲地idc专线排名top1000", "流量流向分析"),
+        ("昨天甲地城域网man细分剔除", "流量流向分析"),
+        ("昨天甲地cdntype统计", "异常流量分析"),
+        ("昨天甲地访问PCDN域名数TOPIP", "异常流量分析"),
+        ("昨天甲地到乙地终端用户成分占比", "流量成分分析"),
+        ("昨天甲地top20客户终端用户占比", "流量成分分析"),
+        ("昨天甲地", None),
+    ],
+)
+def test_non_fixture_keyword_counterexamples(text: str, primary: str | None) -> None:
+    assert classify_level1(text) == primary
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        Binding("", ("甲地", "乙地"), "synthetic"),
+        Binding("   ", ("甲地", "乙地"), "synthetic"),
+        Binding("tester", ("甲地", "乙地"), ""),
+        Binding("tester", (), "synthetic"),
+    ],
+)
+def test_allows_rejects_incomplete_binding(binding: Binding) -> None:
+    engine = ScenarioEngine(StubDirectives())
+    assert not engine.allows("前天甲地各地市到乙地的流出流量", binding, engine.directives)
+
+
+def test_allows_accepts_complete_binding() -> None:
+    engine = ScenarioEngine(StubDirectives())
+    binding = Binding("tester", ("甲地", "乙地"), "synthetic")
+    assert engine.allows("前天甲地各地市到乙地的流出流量", binding, engine.directives)
+    assert not engine.allows("前天甲地到丙地的流出流量", binding, engine.directives)
 
 
 def test_audit_log_stays_whitelisted() -> None:

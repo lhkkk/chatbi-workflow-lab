@@ -1,9 +1,9 @@
 # Quality & Verification Evidence: v2-scenario
 
-- **Status**: CODE ROUND 1（Gate 1 已冻结并执行合成验收；待独立评审与 Gate 2）
+- **Status**: CODE ROUND 2（Gate 1 已冻结并执行合成验收；待独立评审与 Gate 2）
 - **Feature**: `v2-scenario`
 - **LoopX Goal**: `v2-scenario-goal`
-- **Business AC-1–AC-10**: `PASSED`（26 个冻结合成用例两层深比较与规则反例全部通过；真实模型与 41 条真实样本仍未运行）
+- **Business AC-1–AC-10**: `PASSED`（26 个冻结合成用例两层深比较、规则反例、Streamlit Drive 与哨兵 Observe 全部通过；69 项 V2 测试 + 76 项 V1 回归 = 145 passed；真实模型与 41 条真实样本仍未运行）
 
 ## 1. SPEC 第 1 轮历史执行快照
 
@@ -67,7 +67,22 @@
 
 **未启用项说明（非漂移）**：`v2-scenario-goal` 的 `change_quality_qualification.enabled` 未启用（SPEC 各轮 doctor 已记录同一告警），因此 `bin/loopx-flow check` 在严格质量收据阶段 fail-closed、`change_quality_verify=not_applicable`；`bin/loopx-flow pre-review` 的 L0 静态检查 7 项全通过（含 `write-scope-guard`），仅固定版工具内部 `governance-invariants-lint`/`typecheck-all` 运行时回执缺失。按授权边界未擅自启用门禁或修改工具配置，以 `npm run verify` 与 LoopX 四项门禁/状态检查作为本轮质量证据。
 
-## 5. 未运行项
+## 5. CODE 第 2 轮执行与验收记录
+
+> 按 DeepSeek CODE 第 1 轮复核写入的 `shiy8_rework`（基线 `2ddd12d4115261b61c11567c7a9936c003bf37e3`）集中修复 4 项阻断项；仍受 Gate 1 冻结契约与 Allowed Write Scope 约束，仅写 `src/workflow_lab/chatbi_*.py`、`tests/test_chatbi_*.py`、`specs/features/v2-scenario/05-evidence.md`。本文件为证据快照，不硬编码自身指纹；最终完整提交号、PR 编号与提交后核验记于 SHIY-8 任务结论与 PR 正文。
+
+| 返修项 | 修复与核验方法 | 结果 |
+|---|---|---|
+| 1. V2 页面/Drive | `chatbi_web.py render()` 展示一级/二级/三级场景与 `thirdSceneConfidence`（无置信度显示“待确认”）、补问 `preservedSlots` 已知条件、降级只读警示与脱敏原因；`ATTR_KEYS` 部分属性安全读取，避免 `KeyError`；`main()` 无提交入口；新增 `tests/test_chatbi_scenario_ui.py`（11 项 AppTest） | 11 passed：三态展示、部分属性安全（L1-EX-02/L1-EX-03/L2-EX-02/L3-EX-02/L3-EX-05）、补问保留（AMB-01/AMB-02/UNK-01）、降级只读（MF-01）、无提交按钮；V1 `tests/test_chatbi_ui.py` 断言未改 |
+| 2. 参考 F6 规则关键词 | `chatbi_scenario.py` 补全 `FLOW_KEYWORDS`（含客户/地域/省份/idc/城域网/man/专线/top/top10/top20/top1000/排名/清单/详情/topip/结算详情/结算数据/细分/剔除/对应/经过）与 `ANOMALY_KEYWORDS`（含 `cdntype` 及参考长尾异常短语）；`classify_level1` 对齐参考优先级与结算豁免；`test_reference_keyword_sets_complete` 与 10 条非 fixture 关键词反例 | `昨天甲地到乙地客户top10`、`昨天甲地结算详情数据` 等判一级 `流量流向分析`，`昨天甲地cdntype统计` 判 `异常流量分析`；规则反例合计 32 passed，无按题目硬编码 |
+| 3. 权限边界 | `ScenarioEngine.allows` 增加 `binding.subject.strip()` 与 `binding.token.strip()` 非空校验，对齐 V1 `Binding.allows`；`_run_model(text, models)` 改为传入用户输入 `text` | 4 组空主体/空白主体/空 token/空端点拒绝反例 + 完整绑定接受/越权端点拒绝；26 用例断言 `model_texts == [payload["userInput"]]` |
+| 4. 测试反例与 Observe | `test_chatbi_scenario_contract.py` 的 `build_layers` 通过 `engine.seed_session` 真实预置 `PB-04` 上一会话场景，断言 prior 状态仍在且两套响应均无 prior 场景值残留；运行时向 `ScenarioEngine` 注入 `SENTINEL`（假密钥/样本/私有路径），扫描双层响应、Streamlit 页面结果区、caplog 与 capsys，并核对七键审计白名单 | 26 例两层深比较全部通过；`SENTINEL` 未在响应/页面/日志出现；日志事件仅含 `requestId`、`statusCode`、`resultType`、`modelStatus`、`modelError`、`elapsedMs`、`errorCode` |
+
+**测试数量与四项工程检查**：`tests/test_chatbi_scenario_contract.py` 26 passed、`tests/test_chatbi_scenario_rules.py` 32 passed、`tests/test_chatbi_scenario_ui.py` 11 passed（V2 合计 69 passed）+ V1 回归 76 passed = `npm run verify` 全绿：`mypy strict` 16 文件无问题、`ruff` 全通过、wheel 构建成功、`pytest -q` **145 passed**。
+
+**Gate 1 与 LoopX**：`bin/loopx-flow gate verify contract v2-scenario` 与 `gate verify decisions v2-scenario` 均 `[GATE PASS]`（`contract_sha=255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea`）；`doctor` 通过、`drift_alarms=[]`、`change_quality_qualification=disabled` 与 Draft PR `pr_review readiness=false` 仍为已记录的非漂移项，未启用门禁、未代签或合入。
+
+## 6. 未运行项
 
 - 真实模型与 41 条真实样本、真实客户数据、原始日志与人工浏览器视觉验收（SHIY-5 另行处理）。
 - 主机 OS 用户隔离确认、旧 Excel 批量脚本与批量评测（V6 范围）。

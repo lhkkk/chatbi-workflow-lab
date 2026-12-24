@@ -47,12 +47,22 @@ DEFAULT_THIRD_SCENES = [
     "地市", "省际", "省外", "省内", "跨省",
 ]
 
-ANOMALY_KEYWORDS = ("pcdn", "拉流", "被拉流", "访问域名", "域名数")
+ANOMALY_KEYWORDS = (
+    "pcdn", "拉流", "被拉流", "cdntype", "访问域名", "域名数", "被拉流ip",
+    "访问pcdn域名", "访问pcdn域名数", "外省拉流", "拉流ip", "被拉流ip",
+    "域名数topip", "拉流ip明细", "拉流客户", "被外省拉流", "拉流查询",
+    "pcdn查询", "被拉流topip", "拉流ip明细数据", "拉流客户名称",
+    "被外省拉流ip", "被拉流topip及对应的cdntype", "访问pcdn域名数topip",
+    "访问pcdn域名的清单", "被拉流ip对应拉流ip明细数据", "外省拉流某地ip",
+    "拉流ip192.0.2.2", "江苏ip拉流外省", "江苏被外省拉流ip",
+)
 COMPOSITION_KEYWORDS = ("占比", "成分", "结构", "组成", "终端用户")
 COMPOSITION_EXEMPT = ("结算详情", "结算数据")
 FLOW_KEYWORDS = (
-    "查询", "统计", "流量", "流速", "流入", "流出", "流向", "下", "按",
-    "明细", "交互", "地市", "省际", "网段", "端口", "地址", "ip",
+    "查询", "统计", "流量", "流速", "流入", "流出", "流向",
+    "ip", "客户", "地域", "地市", "省份", "idc", "城域网", "man", "专线",
+    "top", "top10", "top20", "top1000", "排名", "清单", "详情", "topip",
+    "结算详情", "结算数据", "细分", "剔除", "对应", "经过", "下", "按",
 )
 CUSTOMER_SCENE_KEYWORDS = (
     "气象局", "公安局", "客户id", "客户ID", "示例家庭", "账号",
@@ -204,17 +214,22 @@ def derive_attributes(text: str) -> Data:
 
 
 def classify_level1(text: str) -> str | None:
+    """Reference PrimarySceneClassification.classify / _correct_scene keyword rules."""
     low = text.lower()
-    if any(word in low for word in ANOMALY_KEYWORDS):
+    if _contains(low, ANOMALY_KEYWORDS) or "pcdn" in low or "拉流" in low:
         return "异常流量分析"
-    if "top20客户" in text and "终端用户" in text and "占比" in text:
+    if "top20客户" in low and "终端用户" in low and "占比" in low:
         return "流量成分分析"
     if (
-        any(word in text for word in COMPOSITION_KEYWORDS)
-        and not any(word in text for word in COMPOSITION_EXEMPT)
+        not _contains(low, COMPOSITION_EXEMPT)
+        and _contains(low, COMPOSITION_KEYWORDS)
     ):
         return "流量成分分析"
-    if any(word in low for word in FLOW_KEYWORDS):
+    has_flow = _contains(low, ("流入", "流出", "流向"))
+    has_rank = _contains(low, ("top10", "top20", "top1000", "top", "排名"))
+    if has_flow and has_rank and not _contains(low, COMPOSITION_KEYWORDS):
+        return "流量流向分析"
+    if _contains(low, FLOW_KEYWORDS):
         return "流量流向分析"
     return None
 
@@ -596,27 +611,37 @@ class ScenarioEngine:
     calls: int = 0
     rule_calls: int = 0
     forward_calls: int = 0
+    sentinel: str | None = None
+    session_scenarios: dict[str, dict[str, str]] = field(default_factory=dict)
+    model_texts: list[str] = field(default_factory=list)
+
+    def seed_session(self, session: str, scenario: dict[str, str]) -> None:
+        """Pre-populate a prior session state for isolation negative tests."""
+        self.session_scenarios[session] = dict(scenario)
 
     def model(self, text: str) -> tuple[int, Data]:
         self.calls += 1
+        self.model_texts.append(text)
         event = self.directives.injected_model_event
         if event == "TimeoutError":
-            raise TimeoutError
+            raise TimeoutError(self.sentinel + text if self.sentinel else "timeout")
         if isinstance(event, int):
-            return event, {}
-        return 200, {}
+            return event, {"sentinel": self.sentinel} if self.sentinel else {}
+        return 200, {"sentinel": self.sentinel} if self.sentinel else {}
 
     def allows(self, text: str, binding: Binding, cfg: StubDirectives) -> bool:
+        if not binding.subject.strip() or not binding.token.strip():
+            return False
         attrs = derive_attributes(text)
         endpoints = [attrs[k] for k in ("本端", "对端") if k in attrs]
         if not endpoints or (len(endpoints) == 2 and endpoints[0] == endpoints[1]):
             return False
         return all(ep in set(binding.endpoints) for ep in endpoints)
 
-    def _run_model(self, models: Sequence[Model]) -> str | None:
+    def _run_model(self, text: str, models: Sequence[Model]) -> str | None:
         for call in models:
             try:
-                code, _ = call("")
+                code, _ = call(text)
                 if code == 401:
                     return "auth_failed"
                 if 500 <= code < 600:
@@ -696,7 +721,7 @@ class ScenarioEngine:
         cfg: StubDirectives | None = None,
     ) -> Data:
         config = cfg or self.directives
-        failure = self._run_model(models)
+        failure = self._run_model(text, models)
         if failure:
             chain = self._chain(text, config, ignore_stubs=True)
             if chain["statusCode"] != 203:

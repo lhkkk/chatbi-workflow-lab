@@ -51,11 +51,15 @@ def project(reply: Data, paths: dict[str, str]) -> Data:
     }
 
 
-def build_layers(case: Data) -> tuple[Any, ScenarioEngine, bool]:
+def build_layers(
+    case: Data, *, sentinel: str | None = None
+) -> tuple[Any, ScenarioEngine, bool]:
     _payload, directives = parse_directives(case["input"])
     endpoints = directives.binding_endpoints or V2_ENDPOINTS
     binding = Binding("tester", endpoints, "synthetic")
-    engine = ScenarioEngine(directives)
+    engine = ScenarioEngine(directives, sentinel=sentinel)
+    if directives.prior_session_scenario is not None:
+        engine.seed_session(_payload["sessionId"], directives.prior_session_scenario)
     bearer = directives.internal_bearer or "synthetic"
     internal_headers = {"Authorization": f"Bearer {bearer}"}
 
@@ -70,9 +74,14 @@ def build_layers(case: Data) -> tuple[Any, ScenarioEngine, bool]:
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
-def test_frozen_fixture_two_layers(case: Data) -> None:
-    (algo, api), engine, bad_bearer = build_layers(case)
-    payload, _directives = parse_directives(case["input"])
+def test_frozen_fixture_two_layers(
+    case: Data,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    caplog.set_level("INFO")
+    (algo, api), engine, bad_bearer = build_layers(case, sentinel=SENTINEL)
+    payload, directives = parse_directives(case["input"])
     snake = any("_" in key for key in payload)
     body = payload if snake else normalize(payload)
 
@@ -82,7 +91,9 @@ def test_frozen_fixture_two_layers(case: Data) -> None:
     rid = reply_b["requestId"]
     assert rid
     calls, rule_calls, forward_calls = engine.calls, engine.rule_calls, engine.forward_calls
+    model_texts = list(engine.model_texts)
     engine.calls = engine.rule_calls = engine.forward_calls = 0
+    engine.model_texts = []
 
     a = algo.post(
         INTERNAL,
@@ -98,6 +109,17 @@ def test_frozen_fixture_two_layers(case: Data) -> None:
         assert project(reply, BINDING) == case["expected"]
         assert SENTINEL not in json.dumps(reply, ensure_ascii=False)
 
+    if directives.prior_session_scenario is not None:
+        prior = directives.prior_session_scenario
+        assert prior == engine.session_scenarios[payload["sessionId"]]
+        for reply in (reply_a, reply_b):
+            serialized = json.dumps(reply, ensure_ascii=False)
+            for value in prior.values():
+                assert value not in serialized
+
+    out, err = capsys.readouterr()
+    assert SENTINEL not in caplog.text + out + err
+
     if case["expected"]["modelStatus"] == "not_called":
         assert calls == 0
         assert rule_calls == 0
@@ -105,3 +127,4 @@ def test_frozen_fixture_two_layers(case: Data) -> None:
     else:
         assert calls == 1
         assert forward_calls == 1
+        assert model_texts == [payload["userInput"]]

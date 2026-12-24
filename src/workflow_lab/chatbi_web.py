@@ -9,6 +9,8 @@ import streamlit as st
 from workflow_lab.chatbi_http import process
 from workflow_lab.chatbi_protocol import DEGRADED, FAILURES, Data
 
+ATTR_KEYS = ("时间", "本端", "对端", "流向", "数据类型")
+
 
 def render(data: Data) -> None:
     st.caption("请求编号 · " + data["requestId"])
@@ -17,7 +19,12 @@ def render(data: Data) -> None:
         st.error(data["error"]["message"])
         return
     if kind == "clarification":
-        st.info(data["clarification"]["question"])
+        clarification = data["clarification"]
+        st.info(clarification["question"])
+        preserved = clarification.get("preservedSlots", {})
+        if preserved:
+            known = "、".join(f"{key}={value}" for key, value in preserved.items())
+            st.markdown(f"已知条件 · {known}")
         return
     if kind == "degraded_candidate":
         st.warning(DEGRADED)
@@ -27,11 +34,26 @@ def render(data: Data) -> None:
     else:
         st.error("服务异常")
         return
-    for item in data["results"]:
-        attrs = item["attributes"]
-        st.text(
-            f"{attrs['时间']} · {attrs['本端']}→{attrs['对端']} · {attrs['流向']}{attrs['数据类型']}"
+    primary = data.get("primaryScene") or ""
+    secondary = data.get("secondaryScene") or ""
+    third = data.get("thirdScene") or ""
+    if primary or secondary or third:
+        confidence = data.get("thirdSceneConfidence")
+        display = f"{confidence:.2f}" if isinstance(confidence, (int, float)) else "待确认"
+        st.markdown(
+            f"场景 · 一级={primary or '未识别'} / 二级={secondary or '未识别'} / "
+            f"三级={third or '未识别'} · 三级置信度={display}"
         )
+    for item in data["results"]:
+        attrs = item.get("attributes", {})
+        if all(key in attrs for key in ATTR_KEYS):
+            st.text(
+                f"{attrs['时间']} · {attrs['本端']}→{attrs['对端']} · "
+                f"{attrs['流向']}{attrs['数据类型']}"
+            )
+        else:
+            parts = [f"{key}={attrs[key]}" for key in ATTR_KEYS if key in attrs]
+            st.text(" · ".join(parts) if parts else "无属性")
         st.text(item["standardQuestion"])
 
 

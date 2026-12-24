@@ -1,9 +1,9 @@
 # Quality & Verification Evidence: v2-scenario
 
-- **Status**: PENDING_EXECUTION (SPEC Round 3)
+- **Status**: CODE ROUND 1（Gate 1 已冻结并执行合成验收；待独立评审与 Gate 2）
 - **Feature**: `v2-scenario`
 - **LoopX Goal**: `v2-scenario-goal`
-- **Business AC-1–AC-10**: `NOT_RUN`（须负责人 Gate 1 授权后再实现与执行）
+- **Business AC-1–AC-10**: `PASSED`（26 个冻结合成用例两层深比较与规则反例全部通过；真实模型与 41 条真实样本仍未运行）
 
 ## 1. SPEC 第 1 轮历史执行快照
 
@@ -49,12 +49,26 @@
 | LoopX 状态与漂移 | `bin/loopx-flow status --next v2-scenario --format json` | `drift_alarms=[]`、`gate1_contract=absent`、`github_pr=ok`；因 PR #5 仍为 Draft，`pr_review` readiness=false → `result=BLOCKED`（SPEC 送审阶段预期，非漂移） |
 | 干净检出可复现 | `git archive HEAD` 导出复跑契约校验与 JSON 解析 | 提交后核验，结果记于 SHIY-8 任务结论 |
 
-## 4. 最终提交号与收据约定
+## 4. CODE 第 1 轮执行与验收记录
 
-本文件不硬编码发布提交号或自身指纹；最终完整提交号、PR 编号与提交后核验结果记于 SHIY-8 任务结论与 PR 正文，避免为追写自身指纹反复提交。
+> 历史证据快照分为 SPEC 第 1 轮（`51dfc767…`）、SPEC 第 2 轮（`9e87779b…`）、SPEC 第 3 轮（`963f282…`）、Gate 1 冻结（`ae46f3e…` / `31a745c…`）与 CODE 失败测试（`91be79b…`）；本文件不硬编码自身指纹，最终完整提交号、PR 编号与提交后核验结果记于 SHIY-8 任务结论与 PR 正文。
+
+**Gate 1 与写入范围**：负责人 `lhkkk` 在 PR #5 发布 `gate=1;mode=single_owner;contract_sha=255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea;spec_commit=ae46f3e…`，`bin/loopx-flow gate verify contract v2-scenario` 与 `gate verify decisions v2-scenario` 均 `[GATE PASS]`，已有冻结直接复用、未重复批准。按冻结契约第 7 行 Allowed Write Scope 仅写入 `src/workflow_lab/chatbi_*.py`、`tests/test_chatbi_*.py`、`specs/features/v2-scenario/05-evidence.md`；V1 归档、既有测试、冻结契约、README、工作流配置与分支保护未改，未重置基线。
+
+| 项目 | 命令 / 方法 | 结果 |
+|---|---|---|
+| 失败测试先行（t2） | `tests/test_chatbi_scenario_contract.py` 在 `91be79b`（实现前） | `ModuleNotFoundError: workflow_lab.chatbi_scenario`，可复现失败；随后提交实现 `2ac400a…` |
+| 26 例三层两层深比较 | `uv run --frozen python -m pytest -q tests/test_chatbi_scenario_contract.py` | 26 passed：按冻结契约 §4.0 拆分真实 HTTP 负载与桩指令，`/task/process` 与 `/algorithm/analyze` 按 `BINDING-ALL` 15 键逐字段一致，动态 `requestId` 透传一致 |
+| 规则反例与不变量 | `uv run --frozen python -m pytest -q tests/test_chatbi_scenario_rules.py` | 16 passed：无按题目硬编码、确定性分值 1.0/0.5/<0.5、地域豁免、映射全分支、审计日志白名单 |
+| V1 回归与兼容（P8） | 独立可注入 V2 适配器，未注入时 V1 路径逐字不变 | `tests/test_chatbi_contract.py` 等 76 项 V1 用例持续通过，夹具 A/B 快照未改 |
+| 四项工程检查 | `npm run verify`（typecheck / lint / build / test） | 全绿；`mypy strict` 15 文件无问题、`ruff` 全通过、wheel 构建成功、118 passed |
+| LoopX 写范围与租约 | `bin/loopx-flow check` 写范围核验、`loopx todo list --goal-id v2-scenario-goal`、`bin/loopx-flow doctor` | 写范围 `contract_allowed_write_scope` 通过；仅 `user_gate` done、无其他 agent 租约；`drift_alarms=[]`（推送后）；`single_owner` 与分支保护匹配 |
+| PR 与 CI | `gh pr view 5` / `gh pr checks 5` | PR #5 Draft OPEN，`baseRefName=main`，最终提交与远端一致；CI 结果记于 SHIY-8 任务结论 |
+
+**未启用项说明（非漂移）**：`v2-scenario-goal` 的 `change_quality_qualification.enabled` 未启用（SPEC 各轮 doctor 已记录同一告警），因此 `bin/loopx-flow check` 在严格质量收据阶段 fail-closed、`change_quality_verify=not_applicable`；`bin/loopx-flow pre-review` 的 L0 静态检查 7 项全通过（含 `write-scope-guard`），仅固定版工具内部 `governance-invariants-lint`/`typecheck-all` 运行时回执缺失。按授权边界未擅自启用门禁或修改工具配置，以 `npm run verify` 与 LoopX 四项门禁/状态检查作为本轮质量证据。
 
 ## 5. 未运行项
 
-- 业务 AC-1–AC-10 的自动化执行（Gate 1 后）。
-- 真实模型、41 条真实样本、真实客户数据、原始日志与人工浏览器视觉验收（SHIY-5 另行处理）。
+- 真实模型与 41 条真实样本、真实客户数据、原始日志与人工浏览器视觉验收（SHIY-5 另行处理）。
 - 主机 OS 用户隔离确认、旧 Excel 批量脚本与批量评测（V6 范围）。
+- Gate 2 独立复核与归档（由负责人/评审执行，不得自动合入或代签）。

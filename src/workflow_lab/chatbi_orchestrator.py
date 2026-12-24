@@ -18,6 +18,7 @@ from workflow_lab.chatbi_protocol import (
     service,
     valid_result,
 )
+from workflow_lab.chatbi_scenario import ScenarioEngine, _blank_response
 
 Sender = Callable[[Data, str], tuple[int, Data]]
 
@@ -103,7 +104,11 @@ def adapt(binding: Binding, body: Data, reply: Data) -> Data:
 
 
 def orchestrator(
-    binding: Binding, send: Sender = analyze, *, disabled: bool = True
+    binding: Binding,
+    send: Sender = analyze,
+    *,
+    disabled: bool = True,
+    scenario: ScenarioEngine | None = None,
 ) -> Flask:
 
     app = service(__name__)
@@ -117,16 +122,19 @@ def orchestrator(
         try:
             body = read_input(internal=False)
         except (ValueError, TypeError):
-            return envelope(400), 200
-        if not binding.allows(body["userInput"]):
+            return (_blank_response(400) if scenario else envelope(400)), 200
+        if scenario is not None:
+            if not scenario.allows(body["userInput"], binding, scenario.directives):
+                return _blank_response(403), 200
+        elif not binding.allows(body["userInput"]):
             return envelope(403), 200
         try:
             http, reply = send(body, binding.token)
             if http == 401:
-                return envelope(403), 200
+                return (_blank_response(403) if scenario else envelope(403)), 200
             if http != 200:
-                return envelope(500, None), 502
-            return adapt(binding, body, reply), 200
+                return (_blank_response(500) if scenario else envelope(500, None)), 502
+            return (scenario.adapt(binding, body, reply) if scenario else adapt(binding, body, reply)), 200
         except (TimeoutError, OSError, HTTPException):
             return envelope(500, None), 504
         except (KeyError, ValueError, TypeError, IndexError, AttributeError):

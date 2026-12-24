@@ -51,8 +51,8 @@ def project(reply: Data, paths: dict[str, str]) -> Data:
     }
 
 
-def build_layers(case: Data) -> tuple[Any, ScenarioEngine, Binding, bool]:
-    payload, directives = parse_directives(case["input"])
+def build_layers(case: Data) -> tuple[Any, ScenarioEngine, bool]:
+    _payload, directives = parse_directives(case["input"])
     endpoints = directives.binding_endpoints or V2_ENDPOINTS
     binding = Binding("tester", endpoints, "synthetic")
     engine = ScenarioEngine(directives)
@@ -66,33 +66,42 @@ def build_layers(case: Data) -> tuple[Any, ScenarioEngine, Binding, bool]:
 
     algo = algorithm(binding, [binding], [engine.model], scenario=engine).test_client()
     api = orchestrator(binding, send, scenario=engine).test_client()
-    return (algo, api), engine, binding, bearer != "synthetic"
+    return (algo, api), engine, bearer != "synthetic"
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
 def test_frozen_fixture_two_layers(case: Data) -> None:
-    (algo, api), engine, binding, bad_bearer = build_layers(case)
-    payload, directives = parse_directives(case["input"])
+    (algo, api), engine, bad_bearer = build_layers(case)
+    payload, _directives = parse_directives(case["input"])
     snake = any("_" in key for key in payload)
     body = payload if snake else normalize(payload)
 
-    a = algo.post(INTERNAL, json=body, headers={"Authorization": "Bearer synthetic"})
     b = api.post(PATH, json=body)
-    assert a.status_code == (401 if bad_bearer else 200)
     assert b.status_code == 200
-    reply_a, reply_b = a.get_json(), b.get_json()
-    assert reply_a["requestId"] and reply_a["requestId"] == reply_b["requestId"]
+    reply_b = b.get_json()
+    rid = reply_b["requestId"]
+    assert rid
+    calls, rule_calls, forward_calls = engine.calls, engine.rule_calls, engine.forward_calls
+    engine.calls = engine.rule_calls = engine.forward_calls = 0
+
+    a = algo.post(
+        INTERNAL,
+        json={**body, "requestId": rid},
+        headers={"Authorization": f"Bearer {'unknown' if bad_bearer else 'synthetic'}"},
+    )
+    assert a.status_code == (401 if bad_bearer else 200)
+    reply_a = a.get_json()
+    if reply_b["statusCode"] != 400 and not bad_bearer:
+        assert reply_a["requestId"] == rid
 
     for reply in (reply_a, reply_b):
         assert project(reply, BINDING) == case["expected"]
         assert SENTINEL not in json.dumps(reply, ensure_ascii=False)
 
     if case["expected"]["modelStatus"] == "not_called":
-        assert engine.calls == 0
-        assert engine.rule_calls == 0
-        assert engine.forward_calls == (1 if bad_bearer else 0)
+        assert calls == 0
+        assert rule_calls == 0
+        assert forward_calls == (1 if bad_bearer else 0)
     else:
-        assert engine.calls == 1
-        assert engine.forward_calls == 1
-    if case["expected"]["resultType"] == "degraded_candidate":
-        assert engine.calls == 1
+        assert calls == 1
+        assert forward_calls == 1

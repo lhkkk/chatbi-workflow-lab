@@ -15,7 +15,7 @@ from workflow_lab.chatbi_eval import evaluate
 from workflow_lab.chatbi_orchestrator import orchestrator
 from workflow_lab.chatbi_protocol import DEGRADED, Binding, normalize
 
-spec = Path("specs/features/basic-chat/04-contract.md").read_text()
+spec = Path("specs/archive/basic-chat/04-contract.md").read_text()
 legacy, normal, degraded, error, denied = [
     json.loads(block) for block in re.findall(r"`{3}json\n(.*?)\n`{3}", spec, re.DOTALL)
 ]

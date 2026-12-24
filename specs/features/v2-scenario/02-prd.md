@@ -22,20 +22,21 @@
 | F4 | V1 受控本机单用户边界：内服 Bearer 唯一绑定主体与授权端点，正文 `auth` 不赋权；前置拒绝 `modelStatus=not_called` 且模型/规则/换端零调用 | `specs/archive/basic-chat/04-contract.md` |
 | F5 | 参考分支存在三级映射 `SCENE_MAPPING`：一级 3 类、二级按一级收敛、三级按二级收敛（全表见 04-contract.md 第 2 节） | `reference/chatbi-1.3:baseline/service/scene_classification_service.py`、`third_scene_classification_service.py` |
 | F6 | 参考分支一级关键词优先级：`ANOMALY_KEYWORDS`（含 pcdn/拉流/被拉流/访问域名/域名数）最高；`top20客户+终端用户+占比` → 流量成分分析；`COMPOSITION_KEYWORDS`（占比/成分/结构/组成/终端用户，结算详情/结算数据除外）次之；其余按 `FLOW_KEYWORDS` 归入流量流向分析 | `reference/chatbi-1.3:baseline/service/primary_scene_classification.py` |
-| F7 | 参考分支三级候选阈值 `threshold=0.5`，`DEFAULT_THIRD_SCENES` 含 12 个候选；低置信度补问文案为“无法精确判断三级场景。请确认您是否关注以下之一：...？”；二级缺项补问文案为“请补充本端信息。”/“请补充对端信息。”/“请补充具体的IP地址。”/“请补充具体的网段信息。” | `reference/chatbi-1.3:baseline/service/third_scene_classification_service.py`、`scene_classification_service.py` |
-| F8 | 参考分支状态码语义：201 场景待补、202 缺属性、203 已生成问题待确认、400 非法输入、403 无权限、500 处理故障；V1 契约已保留该字典 | `reference/chatbi-1.3`、`specs/archive/basic-chat/04-contract.md` |
+| F7 | 参考分支三级候选阈值 `threshold=0.5`，`DEFAULT_THIRD_SCENES` 含 12 个候选；明确命中 `confidence>=0.8` 提示“已确认您关注的是{chosen}场景，请提供相关参数继续分析。”，`[0.5,0.8)` 提示“初步判断您可能关注{chosen}场景，请确认或提供更多详细信息。”；未命中 `code=205` 并提示“无法精确判断三级场景。请确认您是否关注以下之一：{', '.join(valid_third_scenes)}？”（英文逗号+空格分隔）；二级缺项补问文案为“请补充本端信息。”/“请补充对端信息。”/“请补充具体的IP地址。”/“请补充具体的网段信息。”；**参考分支不存在“无法精确判断一级场景…”文案** | `reference/chatbi-1.3:baseline/service/third_scene_classification_service.py`、`scene_classification_service.py` |
+| F8 | 参考 `third_scene_classification_service.py` 返回 `code = 203 if chosen else 205`（三级未命中/映射验证失败为 205）；参考 `scene_classification_service.py:_completeness_check` 缺端点/具体 IP/网段返回 201；V1 契约状态码字典含 `100/101/200/201/202/203/204/205/400/403/500`，其中 `201` 场景待补、`202` 缺属性、`205` 三级场景待补，V1 仅测适配不续接 | `reference/chatbi-1.3`、`specs/archive/basic-chat/04-contract.md` |
 
 ### 2.2 待确认业务口径（未获负责人确认前不视为同意）
 
 | 编号 | 待决定项 | 推荐方案 | 影响 |
 |---|---|---|---|
 | P1 | V2 是否原样采纳参考 `SCENE_MAPPING`（不新增分类、不把 `DEFAULT_THIRD_SCENES` 直接并入映射） | 是；`DEFAULT_THIRD_SCENES` 仅作歧义候选取值提示 | 决定三层合法集合与父子一致性校验基准 |
-| P2 | 三级明确命中置信度阈值与歧义带、补问状态码（201/202/205）与文案是否沿用参考值 | 显式命中 `>=0.8`、待确认 `[0.5,0.8)`、歧义补问 `<0.5`；三级歧义用 202，缺端点/IP/网段用 201；文案沿用参考并统一由 `clarification.question` 输出 | 决定明确命中与歧义补问的判定边界 |
-| P3 | 一级无关键词命中时是否允许参考实现的默认“流量流向分析”，还是进入补问/错误 | 保守：无明确一级证据 → 202 补问列出一级候选，不静默默认 | 决定未知输入的预期字段 |
-| P4 | 父子不一致（如一级=流量流向分析、三级=终端用户）是 400 映射冲突还是触发补问 | 400 `INVALID_SCENE_MAPPING`，清空场景与结果，不计模型成功 | 决定父子一致性反例断言 |
+| P2 | 三级阈值/歧义带与状态码是否沿用参考值，或改严 | **沿用参考**：`threshold=0.5`，`>=0.8` 明确、`[0.5,0.8)` 待确认命中（如 0.5 仍算 chosen、code 203）、`<0.5` 歧义用 `205` 补问；缺端点/IP/网段用 `201`；补问文案沿用参考英文逗号+空格格式。若负责人要求改为 `>=0.8` 才命中且 `202` 澄清三级歧义，属**偏离 V1/1.3 的新口径**，须同步改写 `L1-EX-02`、`AMB-01` 等用例预期并评估旧客户端兼容 | 决定明确命中与歧义补问的判定边界；本轮全部用例按“沿用参考”编写，避免自相矛盾 |
+| P3 | 一级无 F6 关键词命中时是否允许参考实现的默认“流量流向分析”，还是保守补问 | 保守：无明确一级证据 → `202` 补问列出一级候选；**此为偏离参考默认回落的新口径**，参考文案中无对应一级补问句，需确认新文案与状态码 | 决定 `UNK-01` 的预期字段与偏离记录 |
+| P4 | 父子不一致（如一级=流量流向分析、三级=终端用户）是 400 映射冲突还是触发 205 补问 | 400 `INVALID_SCENE_MAPPING`，清空场景与结果，不计模型成功 | 决定父子一致性反例断言 |
 | P5 | 自动化验收是否仅使用确定性规则/分类器桩，不接真实模型 | 是；真实模型与 41 条样本由 SHIY-5 另行处理 | 决定可复现性与门禁边界 |
-| P6 | 降级候选上的三层场景是否可填充、权限拒绝时是否清空场景字段 | 降级候选可填规则校验通过的父子链并标 `candidateOnly=true`；拒绝时清空场景与结果、保留实际 `modelStatus` | 决定降级与权限边界用例 |
-| P7 | 顶层 `primaryScene/secondaryScene/thirdScene` 与 `results[].scenario` 是否强制同源一致、是否同步 `intermediateResult.attributes` | 是；两视图逐字段一致，顶层顶层字段与 `results[0].scenario` 同源 | 决定预期/实际字段核对方式 |
+| P6 | 降级候选上的三层场景是否可填充、权限拒绝时是否清空场景字段 | 降级候选可填规则校验通过的父子链并标 `candidateOnly=true`、`thirdSceneConfidence=null`；拒绝时清空场景与结果、保留实际 `modelStatus` | 决定降级与权限边界用例 |
+| P7 | 顶层 `primaryScene/secondaryScene/thirdScene` 与 `results[].scenario`、`intermediateResult.attributes` 是否同源一致 | 是；两视图逐字段一致，澄清路径 `results=[]` 且已知条件仅由 `clarification.preservedSlots` 与 `intermediateResult.attributes` 承载 | 决定预期/实际字段核对方式 |
+| P8 | V1 归档冻结快照 `tests/test_chatbi_contract.py` 对夹具 A/B 断言场景字段为空，是否允许后续同输入填充场景时调整既有测试 | 本轮 V2 采用**输入隔离**：会填充场景的用例改用与 V1 夹具 A/B 不重合的合成输入，既有 V1 快照与测试一字不动；若负责人要求同输入改变输出，须单列既有测试调整范围并另行授权 | 决定 V1 回归兼容与既有测试修改边界 |
 
 ## 3. 承重假设矩阵
 

@@ -5,7 +5,7 @@
 - **Feature Name**: `v2-scenario`
 - **Branch**: `feature/v2-scenario`
 - **LoopX Goal**: `v2-scenario-goal`
-- **Current Status**: `DRAFT (SPEC Round 1, Pending Gate 1)`
+- **Current Status**: `DRAFT (SPEC Round 2, Pending Gate 1)`
 - **Contract Status**: `DRAFT (Pending Approval)`
 - **Allowed Write Scope（本轮）**: `specs/features/v2-scenario/*.md`
 
@@ -26,4 +26,4 @@
 
 ## Gate 1 前待负责人决策
 
-见 [02-prd.md](02-prd.md) 第 3 节与 [04-contract.md](04-contract.md) 的 P1–P7。未经负责人确认并亲自完成 Gate 1，不得冻结契约或开发业务代码。
+见 [02-prd.md](02-prd.md) 第 2.2 节与 [04-contract.md](04-contract.md) 的 P1–P8。未经负责人确认并亲自完成 Gate 1，不得冻结契约或开发业务代码。

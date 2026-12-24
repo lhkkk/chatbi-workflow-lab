@@ -5,7 +5,7 @@
 - **Feature Name**: `v2-scenario`
 - **Branch**: `feature/v2-scenario`
 - **LoopX Goal**: `v2-scenario-goal`
-- **Current Status**: `DRAFT (SPEC Round 2, Pending Gate 1)`
+- **Current Status**: `DRAFT (SPEC Round 3, Pending Gate 1)`
 - **Contract Status**: `DRAFT (Pending Approval)`
 - **Allowed Write Scope（本轮）**: `specs/features/v2-scenario/*.md`
 

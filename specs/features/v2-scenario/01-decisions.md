@@ -23,7 +23,7 @@
 ## 2. 分类依据的来源与权威性
 
 - **已确认事实来源**：`reference/chatbi-1.3` 的 `baseline/service/primary_scene_classification.py`、`scene_classification_service.py`、`third_scene_classification_service.py` 与 `baseline/prompts/scene_prompt.toml` 提供现成的一/二/三级映射、关键词优先级、阈值与补问文案，作为 V2 规格的**候选基线**，详见 [04-contract.md](04-contract.md) 第 2 节。
-- **只读参考边界**：上述分类映射来自参考分支，不等同于 V2 已冻结业务口径；是否原样采纳、置信度阈值与歧义文案均列为待决定项 P1–P7，不臆造新分类。
+- **只读参考边界**：上述分类映射来自参考分支，不等同于 V2 已冻结业务口径；是否原样采纳、置信度阈值与歧义文案均列为待决定项 P1–P8，不臆造新分类。
 - **合成验收边界**：所有自动化验收用例仅使用虚构地点、RFC 5737 文档保留网段与合成组织名；以传输层/分类器桩替代模型，不调用真实模型、不读取 41 条真实样本与密钥。
 
 ## 3. 降级、权限与父子一致性不变量
@@ -35,7 +35,7 @@
 ## 4. 测试与归档路径解耦
 
 - V1 `tests/test_chatbi_contract.py:18` 读取 `specs/archive/basic-chat/04-contract.md`，这是 V1 归档契约的自身测试依赖，V2 不修改、不复用该路径。
-- **V1 冻结快照兼容策略**：V1 归档快照 `normal`/`degraded_candidate` 使用夹具 A（`昨天甲地到乙地的流出流量`）并断言 `primaryScene=""`、`results[].scenario` 全 `null`。V2 所有会填充场景字段的用例改用与 V1 夹具 A/B 不重合的合成输入；与夹具 A 同输入的用例仅限拒绝/非法输入路径，其预期与 V1 `denied`/`error`/`INVALID_INPUT` 快照一致。若负责人后续要求同输入下由 V2 填充场景而同步放宽 V1 快照，须单列为 P8 既有测试调整范围，不得在 V2 内静默篡改。
+- **V1 冻结快照兼容策略**：V1 归档快照 `normal`/`degraded_candidate` 使用夹具 A（`昨天甲地到乙地的流出流量`）并断言 `primaryScene=""`、`results[].scenario` 全 `null`。仅靠替换 V2 测试输入不足以保证 V1 测试在 V2 实现上仍绿（V1 `test_snapshots` 用夹具 A/B 调同一算法/编排），因此实现层另设**独立可注入的 V2 场景填充适配器**：仅当适配器返回父子映射校验通过的场景三元组时覆盖顶层与 `results[].scenario`，未注入或空载荷时保持 V1 空场景语义与状态码/结果快照；V1 测试不注入该适配器，四个 V1 快照逐字段保持通过。V2 所有会填充场景字段的用例另改用与 V1 夹具 A/B 不重合的合成输入；与夹具 A 同输入的用例仅限拒绝/非法输入路径，其预期与 V1 `denied`/`error`/`INVALID_INPUT` 快照一致。若负责人后续要求同输入下由 V2 填充场景而同步放宽 V1 快照，须单列为 P8 既有测试调整范围，不得在 V2 内静默篡改。
 - 仓库 `.gitignore` 白名单仅允许 `specs/features/*/*.md` 跟踪，因此 V2 合成夹具以 JSON 代码块内嵌于 `specs/features/v2-scenario/04-contract.md`，不新增需改白名单的二进制/JSON 文件；V2 测试只从本特性契约文件读取夹具，保证干净检出可复现。
 
 ## 5. 范围限制

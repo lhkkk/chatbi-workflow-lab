@@ -1,0 +1,98 @@
+"""Drive the frozen V2 synthetic fixtures through both service layers."""
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from workflow_lab.chatbi_algorithm import algorithm
+from workflow_lab.chatbi_orchestrator import orchestrator
+from workflow_lab.chatbi_protocol import Binding, Data, normalize
+from workflow_lab.chatbi_scenario import (
+    V2_ENDPOINTS,
+    ScenarioEngine,
+    parse_directives,
+)
+
+CONTRACT = Path("specs/features/v2-scenario/04-contract.md")
+BLOCKS = [
+    json.loads(block)
+    for block in re.findall(
+        r"`{3}json\n(.*?)\n`{3}", CONTRACT.read_text(encoding="utf-8"), re.DOTALL
+    )
+]
+BINDING = next(item for item in BLOCKS if isinstance(item.get("statusCode"), str))
+CASES = [item for item in BLOCKS if "case_id" in item]
+CASE_IDS = [case["case_id"] for case in CASES]
+HEADERS = {"Authorization": "Bearer synthetic"}
+PATH = "/task/process"
+INTERNAL = "/algorithm/analyze"
+SENTINEL = "FAKE_SECRET /synthetic/private/file"
+
+
+def resolve(node: Any, parts: list[str]) -> Any:
+    if not parts:
+        return node
+    part, rest = parts[0], parts[1:]
+    if part == "$":
+        return resolve(node, rest)
+    if part == "*":
+        return [resolve(item, rest) for item in node]
+    return resolve(node[part], rest)
+
+
+def project(reply: Data, paths: dict[str, str]) -> Data:
+    """Read the bound actual field paths without external JSONPath dependency."""
+    return {
+        name: resolve(reply, path.replace("[*]", ".*").split("."))
+        for name, path in paths.items()
+    }
+
+
+def build_layers(case: Data) -> tuple[Any, ScenarioEngine, Binding, bool]:
+    payload, directives = parse_directives(case["input"])
+    endpoints = directives.binding_endpoints or V2_ENDPOINTS
+    binding = Binding("tester", endpoints, "synthetic")
+    engine = ScenarioEngine(directives)
+    bearer = directives.internal_bearer or "synthetic"
+    internal_headers = {"Authorization": f"Bearer {bearer}"}
+
+    def send(body: Data, token: str) -> tuple[int, Data]:
+        engine.forward_calls += 1
+        reply = algo.post(INTERNAL, json=body, headers=internal_headers)
+        return reply.status_code, reply.get_json()
+
+    algo = algorithm(binding, [binding], [engine.model], scenario=engine).test_client()
+    api = orchestrator(binding, send, scenario=engine).test_client()
+    return (algo, api), engine, binding, bearer != "synthetic"
+
+
+@pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
+def test_frozen_fixture_two_layers(case: Data) -> None:
+    (algo, api), engine, binding, bad_bearer = build_layers(case)
+    payload, directives = parse_directives(case["input"])
+    snake = any("_" in key for key in payload)
+    body = payload if snake else normalize(payload)
+
+    a = algo.post(INTERNAL, json=body, headers={"Authorization": "Bearer synthetic"})
+    b = api.post(PATH, json=body)
+    assert a.status_code == (401 if bad_bearer else 200)
+    assert b.status_code == 200
+    reply_a, reply_b = a.get_json(), b.get_json()
+    assert reply_a["requestId"] and reply_a["requestId"] == reply_b["requestId"]
+
+    for reply in (reply_a, reply_b):
+        assert project(reply, BINDING) == case["expected"]
+        assert SENTINEL not in json.dumps(reply, ensure_ascii=False)
+
+    if case["expected"]["modelStatus"] == "not_called":
+        assert engine.calls == 0
+        assert engine.rule_calls == 0
+        assert engine.forward_calls == (1 if bad_bearer else 0)
+    else:
+        assert engine.calls == 1
+        assert engine.forward_calls == 1
+    if case["expected"]["resultType"] == "degraded_candidate":
+        assert engine.calls == 1

@@ -1,6 +1,6 @@
 # Feature Contract & Tasks: v2-scenario
 
-- **Contract-Status**: DRAFT (Pending Gate 1 Approval, SPEC Round 3)
+- **Contract-Status**: FROZEN & APPROVED
 - **Feature Branch**: `feature/v2-scenario`
 - **LoopX Goal**: `v2-scenario-goal`
 - **Allowed Write Scope**: `src/workflow_lab/chatbi_*.py`, `tests/test_chatbi_*.py`, `specs/features/v2-scenario/05-evidence.md`

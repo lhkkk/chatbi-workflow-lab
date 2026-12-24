@@ -1,6 +1,6 @@
 # Architecture Decisions: v2-scenario
 
-- **Status**: DRAFT (Pending Human Approval)
+- **Status**: APPROVED BY HUMAN (lhkkk@2026-12-24 12:22:17)
 - **Feature**: `v2-scenario`
 - **LoopX Goal**: `v2-scenario-goal`
 

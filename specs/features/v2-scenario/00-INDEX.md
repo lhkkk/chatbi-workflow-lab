@@ -5,8 +5,8 @@
 - **Feature Name**: `v2-scenario`
 - **Branch**: `feature/v2-scenario`
 - **LoopX Goal**: `v2-scenario-goal`
-- **Current Status**: `DRAFT (SPEC Round 3, Pending Gate 1)`
-- **Contract Status**: `DRAFT (Pending Approval)`
+- **Current Status**: APPROVED (Stage 5 TDD Ready)
+- **Contract Status**: FROZEN & APPROVED
 - **Allowed Write Scope（本轮）**: `specs/features/v2-scenario/*.md`
 
 ## 仓库与审批边界

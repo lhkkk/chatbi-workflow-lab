@@ -1,6 +1,5 @@
 """V2 gateway corruption must keep modelStatus unknown (frozen V1 contract §状态字典)."""
 
-from workflow_lab.chatbi_algorithm import algorithm
 from workflow_lab.chatbi_orchestrator import orchestrator
 from workflow_lab.chatbi_protocol import Binding, Data
 from workflow_lab.chatbi_scenario import V2_ENDPOINTS, ScenarioEngine, StubDirectives
@@ -14,7 +13,6 @@ PAYLOAD = {
 def test_v2_gateway_corruption_keeps_model_status_unknown() -> None:
     binding = Binding("tester", V2_ENDPOINTS, "synthetic")
     engine = ScenarioEngine(StubDirectives())
-    algo = algorithm(binding, [binding], [engine.model], scenario=engine).test_client()
 
     def broken_send(body: Data, token: str) -> tuple[int, Data]:
         return 502, {"corrupt": True}

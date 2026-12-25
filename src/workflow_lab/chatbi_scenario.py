@@ -464,7 +464,7 @@ def _blank_response(
     code: int,
     failure: str | None = None,
     problem: tuple[str, str] | None = None,
-    state: str = "not_called",
+    state: str | None = "not_called",
 ) -> Data:
     key, message = problem or (
         FAILURES[failure] if failure and code == 500 else ERRORS.get(code, ERRORS[500])

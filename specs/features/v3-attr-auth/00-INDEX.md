@@ -5,8 +5,8 @@
 - **Feature Name**: `v3-attr-auth`
 - **Branch**: `feature/v3-attr-auth`
 - **LoopX Goal**: `v3-attr-auth-goal`
-- **Current Status**: `SPEC ROUND 1 (DRAFT, Pending Gate 1)`
-- **Contract Status**: `DRAFT (Pending Approval)`
+- **Current Status**: APPROVED (Stage 5 TDD Ready)
+- **Contract Status**: FROZEN & APPROVED
 - **Allowed Write Scope（本轮）**: `specs/features/v3-attr-auth/*.md`
 - **Allowed Write Scope（Gate 1 后）**: 见 [04-contract.md](04-contract.md) 文首声明
 

@@ -1,6 +1,6 @@
 # Architecture Decisions: v3-attr-auth
 
-- **Status**: DRAFT (Pending Human Approval)
+- **Status**: APPROVED BY HUMAN (lhkkk@2026-12-25 07:06:12)
 - **Feature**: `v3-attr-auth`
 - **LoopX Goal**: `v3-attr-auth-goal`
 - **权威需求**: Multica `SHIY-4` 的 `DEC-01`–`DEC-03`、`SHIY-9` 任务描述

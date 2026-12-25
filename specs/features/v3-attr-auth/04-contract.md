@@ -1,6 +1,6 @@
 # Feature Contract & Tasks: v3-attr-auth
 
-- **Contract-Status**: DRAFT (Pending Approval)
+- **Contract-Status**: FROZEN & APPROVED
 - **Feature Branch**: `feature/v3-attr-auth`
 - **LoopX Goal**: `v3-attr-auth-goal`
 - **Allowed Write Scope**: `src/workflow_lab/chatbi_*.py`, `tests/test_chatbi_*.py`, `specs/features/v3-attr-auth/05-evidence.md`

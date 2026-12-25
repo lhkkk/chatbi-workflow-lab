@@ -1,11 +1,67 @@
 # Quality & Verification Evidence: v2-scenario
 
-- **Status**: CODE ROUND 2（Gate 1 已冻结并执行合成验收；待独立评审与 Gate 2）
-- **Feature**: `v2-scenario`
-- **LoopX Goal**: `v2-scenario-goal`
-- **Business AC-1–AC-10**: `PASSED`（26 个冻结合成用例两层深比较、规则反例、Streamlit Drive 与哨兵 Observe 全部通过；69 项 V2 测试 + 76 项 V1 回归 = 145 passed；真实模型与 41 条真实样本仍未运行）
+## 1. LoopX 质量凭据 (Change Quality Receipt)
+- **Status**: `PASSING (Strict Mode Verified)`
+- **Review Engine**: `Default Semantic Review`
+- **Diff SHA256 (scan scope)**: `d6471330d0151d18739d1d634f293d150e48459f6a1f17cb4d50c60878e0e840`
+- **Receipt Chain**: `Fail-Closed (prepare -> record -> verify, gate re-verified in check [3/3])`
+- **LoopX Scope Fingerprint**: see the LoopX change-quality receipt
 
-## 1. SPEC 第 1 轮历史执行快照
+## 2. 代码审查结论 (Code Review Insights)
+- **Reviewer**: `Default Semantic Review`
+- **Blocker 缺陷数**: `0`
+- **Warnings / Advisory**: `0`
+- **反熵增治理**: 执行 `delete-first`，彻底消除旧逻辑与废弃变量，零幽灵代码。
+
+## 3. 本地四大硬门禁实测 (4-Slot Fresh Evidence)
+- **Gate Results Source**: `loopx_flow_gate_results_v0`
+- **Gate Results Schema**: `loopx_flow_gate_results_v0`
+- **Gate Verdict**: `passed`
+
+| 门禁动作 | 命令 | 退出码 | 实测状态 | 覆盖说明 | Oracle | Scope | Real-vs-Mock | 残余风险与假设 |
+|---|---|---|---|---|---|---|---|---|
+| `typecheck` | `npm run typecheck` | `0` | passed | 覆盖核心类型与接口定义 | `npm run typecheck` | exact_scope | real | 无 |
+| `lint` | `npm run lint` | `0` | passed | 语法与格式校验 | `npm run lint` | exact_scope | real | 无 |
+| `build` | `npm run build` | `0` | passed | 产物构建与 CLI 入口健康度 | `npm run build` | exact_scope | real | 无 |
+| `test` | `npm run test` | `0` | passed | 单测套件与独立断言 | `npm run test` | exact_scope | real | 依赖本地环境 |
+
+## 4. 结构化证据合同 (16-Field Evidence Contract)
+> 可机检字段固定 16 列；Status 六态：unverified | recorded | current | stale | failed | unavailable。四门禁的 Real-vs-Mock 必须为 real。
+
+| Evidence Ref | Status | Oracle | Scope | Real-vs-Mock | Freshness | Linked Receipt | Command | Exit Code | Coverage | Residual Risk | Head | Scope Fingerprint | Contract Revision | Docs Only | Gate Verdict |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `REQ-GATE-1:typecheck` | current | `npm run typecheck` | exact_scope | real | current | change-quality:passed | `npm run typecheck` | `0` | 覆盖核心类型与接口定义 | 无 | 00b4f23c52176076911f4743091b631fbd6cf88c | 605f66996d303c28e1a9b0d454ba494b6e102996c9c99dd7bf920149f541f0ec | 255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea | no | passed |
+| `REQ-GATE-1:lint` | current | `npm run lint` | exact_scope | real | current | change-quality:passed | `npm run lint` | `0` | 语法与格式校验 | 无 | 00b4f23c52176076911f4743091b631fbd6cf88c | 605f66996d303c28e1a9b0d454ba494b6e102996c9c99dd7bf920149f541f0ec | 255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea | no | passed |
+| `REQ-GATE-1:build` | current | `npm run build` | exact_scope | real | current | change-quality:passed | `npm run build` | `0` | 产物构建与 CLI 入口健康度 | 无 | 00b4f23c52176076911f4743091b631fbd6cf88c | 605f66996d303c28e1a9b0d454ba494b6e102996c9c99dd7bf920149f541f0ec | 255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea | no | passed |
+| `REQ-GATE-1:test` | current | `npm run test` | exact_scope | real | current | change-quality:passed | `npm run test` | `0` | 单测套件与独立断言 | 依赖本地环境 | 00b4f23c52176076911f4743091b631fbd6cf88c | 605f66996d303c28e1a9b0d454ba494b6e102996c9c99dd7bf920149f541f0ec | 255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea | no | passed |
+
+## 5. 证据新鲜度失效矩阵 (Freshness Invalidation Matrix)
+
+| Trigger | Observed | State | Effect |
+|---|---|---|---|
+| scope_fingerprint | 605f66996d303c28e1a9b0d454ba494b6e102996c9c99dd7bf920149f541f0ec | current | 指纹漂移会使全部证据投影为 stale |
+| headRefOid | 00b4f23c52176076911f4743091b631fbd6cf88c | current | head 漂移会使门禁证据 stale，必须在新 head 重跑 |
+| contract_revision | 255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea | recorded | 04-contract.md 变化只走 Gate1 SHA，不使运行期证据自动失效 |
+| docs-only diff | no | recorded | 纯 docs / 非契约 *.md 变更不使代码证据失效 |
+| package.json / package-lock.json | unchanged | current | 依赖 blob 变化使全部 Test 行失效 |
+
+## 6. 需求追溯 (REQ-TRACE-3)
+
+- 无未追踪需求 WARN（02-prd.md 的 REQ 均已在 03-stories.md / 04-contract.md 追踪，或胶囊未提供）。
+
+## 7. 更正说明与历史验收记录（CODE 第 3 轮合并保留）
+
+> 本页 §1–§6 为 `bin/loopx-flow check --goal-id v2-scenario-goal` 自动生成的真实质量凭据原文，未改写；§7 从 `git show HEAD:specs/features/v2-scenario/05-evidence.md` 找回并保留 SPEC 1–3 与 CODE 1–2 历史验收记录，同时更正其中不准确表述。本页为证据快照，不硬编码自身指纹；最终完整提交号、刷新后的收据标识与提交后核验记于 SHIY-8 任务结论与 PR 正文。
+
+### 7.0 本轮更正与核实要点
+
+- **上轮 pre-review 表述更正**：DeepSeek CODE 第 2 轮复核实测为 L0 六项通过、`governance-invariants-lint` 治理检查两条失败、`typecheck-all` 缺 L1 回执；此前 CODE 1–2 记录中“L0 静态 7 项全通过、仅内部回执缺失”的说法已更正。
+- **本轮修复环境核实**：负责人已在登记工作树将本地 `lib` 链接至固定版完整原库并开启本 Goal 质量资格，`bin/loopx-flow check --goal-id v2-scenario-goal` 与完整 `pre-review` 通过：L0 七项、受影响 L1 节点 `typecheck-all` 与严格收据均通过；未改代码、契约、工具、权限、基线，未启用任何豁免。
+- **收据字段说明**：§1 的 Diff SHA256 与 §4 的 `Scope Fingerprint` 为 `check` 证据回写前的扫描快照；权威收据标识以 `loopx change-quality verify` 输出的 `receipt_id` / `scope_fingerprint` 为准（提交后如按正式机制刷新，以最终核验为准）。
+- **历史页头状态**：原 CODE 第 2 轮页头（`Status: CODE ROUND 2`、`Business AC-1–AC-10: PASSED`，145 passed）已由本页 §1 的本轮真实收据 `PASSING (Strict Mode Verified)` 取代，历史验收明细保留于 §7.1–§7.6。
+- **无本机路径秘密**：本页仅记录核实事实与相对路径，不含本机绝对私有路径、密钥、真实样本或原始日志。
+
+### 7.1 SPEC 第 1 轮历史执行快照
 
 > 历史快照，对应提交 `51dfc767f378fac39f0fa9540b317261062407f7`（SPEC 第 1 轮，DeepSeek 复核未通过并写入 `shiy8_rework`）；保留真实原始结论，不追认为当前轮次证据。
 
@@ -19,7 +75,7 @@
 | 干净检出可复现 | `git archive HEAD` 导出复跑 | 文件清单完整、契约校验 `ok=true`、27 JSON 块合法 |
 | 独立评审结论 | DeepSeek SPEC 第 1 轮复核 | 未通过，8 项规格矛盾写入 `shiy8_rework`，触发 SPEC 第 2 轮 |
 
-## 2. SPEC 第 2 轮历史执行快照
+### 7.2 SPEC 第 2 轮历史执行快照
 
 > 历史快照，对应提交 `9e87779bcb50b7ee1d3c5923a77faebb04daf67c`（SPEC 第 2 轮，DeepSeek 复核未通过并写入 `shiy8_rework` 触发 SPEC 第 3 轮）；保留真实原始结论，不追认为当前轮次证据。
 
@@ -36,7 +92,7 @@
 | 干净检出可复现 | `git archive HEAD` 导出复跑契约校验与 JSON 解析 | 提交后核验，结果记于 SHIY-8 任务结论，不追写本文件自指指纹 |
 | 独立评审结论 | DeepSeek SPEC 第 2 轮复核 | 未通过，确定性分值复算、AMB-03/AMB-02 参考事实、V1 实现层兼容、AC-6 与属性口径等 6 项写入 `shiy8_rework`，触发 SPEC 第 3 轮 |
 
-## 3. SPEC 第 3 轮核验记录（仅规格包与基线门禁）
+### 7.3 SPEC 第 3 轮核验记录（仅规格包与基线门禁）
 
 按 `shiy8_rework` 清单集中修复：确定性分值复算（地市/省际 1.0、终端用户 0.5）、AMB-03 桩注入 201 与 `thirdScene=""` 口径、AMB-02 二级默认 `地域流量分析`、V1 实现层兼容适配器与 P8 范围、AC-6 与残留编号清理、五键属性集合与逐用例推导。
 
@@ -49,7 +105,7 @@
 | LoopX 状态与漂移 | `bin/loopx-flow status --next v2-scenario --format json` | `drift_alarms=[]`、`gate1_contract=absent`、`github_pr=ok`；因 PR #5 仍为 Draft，`pr_review` readiness=false → `result=BLOCKED`（SPEC 送审阶段预期，非漂移） |
 | 干净检出可复现 | `git archive HEAD` 导出复跑契约校验与 JSON 解析 | 提交后核验，结果记于 SHIY-8 任务结论 |
 
-## 4. CODE 第 1 轮执行与验收记录
+### 7.4 CODE 第 1 轮执行与验收记录
 
 > 历史证据快照分为 SPEC 第 1 轮（`51dfc767…`）、SPEC 第 2 轮（`9e87779b…`）、SPEC 第 3 轮（`963f282…`）、Gate 1 冻结（`ae46f3e…` / `31a745c…`）与 CODE 失败测试（`91be79b…`）；本文件不硬编码自身指纹，最终完整提交号、PR 编号与提交后核验结果记于 SHIY-8 任务结论与 PR 正文。
 
@@ -65,9 +121,9 @@
 | LoopX 写范围与租约 | `bin/loopx-flow check` 写范围核验、`loopx todo list --goal-id v2-scenario-goal`、`bin/loopx-flow doctor` | 写范围 `contract_allowed_write_scope` 通过；仅 `user_gate` done、无其他 agent 租约；`drift_alarms=[]`（推送后）；`single_owner` 与分支保护匹配 |
 | PR 与 CI | `gh pr view 5` / `gh pr checks 5` | PR #5 Draft OPEN，`baseRefName=main`，最终提交与远端一致；CI 结果记于 SHIY-8 任务结论 |
 
-**未启用项说明（非漂移）**：`v2-scenario-goal` 的 `change_quality_qualification.enabled` 未启用（SPEC 各轮 doctor 已记录同一告警），因此 `bin/loopx-flow check` 在严格质量收据阶段 fail-closed、`change_quality_verify=not_applicable`；`bin/loopx-flow pre-review` 的 L0 静态检查 7 项全通过（含 `write-scope-guard`），仅固定版工具内部 `governance-invariants-lint`/`typecheck-all` 运行时回执缺失。按授权边界未擅自启用门禁或修改工具配置，以 `npm run verify` 与 LoopX 四项门禁/状态检查作为本轮质量证据。
+**未启用项说明（更正，历史快照）**：该轮 `v2-scenario-goal` 的 `change_quality_qualification.enabled` 未启用，`bin/loopx-flow check` 在严格质量收据阶段 fail-closed、`change_quality_verify=not_applicable`。上轮关于 `pre-review` L0 七项全通过、仅工具内部回执缺失的说法不准确：DeepSeek CODE 第 2 轮复核实测为 L0 六项通过、`governance-invariants-lint` 两条失败、`typecheck-all` 缺 L1 回执。该轮按授权边界未擅自启用门禁或修改工具配置，以 `npm run verify` 与 LoopX 门禁/状态检查作为当轮证据。
 
-## 5. CODE 第 2 轮执行与验收记录
+### 7.5 CODE 第 2 轮执行与验收记录
 
 > 按 DeepSeek CODE 第 1 轮复核写入的 `shiy8_rework`（基线 `2ddd12d4115261b61c11567c7a9936c003bf37e3`）集中修复 4 项阻断项；仍受 Gate 1 冻结契约与 Allowed Write Scope 约束，仅写 `src/workflow_lab/chatbi_*.py`、`tests/test_chatbi_*.py`、`specs/features/v2-scenario/05-evidence.md`。本文件为证据快照，不硬编码自身指纹；最终完整提交号、PR 编号与提交后核验记于 SHIY-8 任务结论与 PR 正文。
 
@@ -80,9 +136,9 @@
 
 **测试数量与四项工程检查**：`tests/test_chatbi_scenario_contract.py` 26 passed、`tests/test_chatbi_scenario_rules.py` 32 passed、`tests/test_chatbi_scenario_ui.py` 11 passed（V2 合计 69 passed）+ V1 回归 76 passed = `npm run verify` 全绿：`mypy strict` 16 文件无问题、`ruff` 全通过、wheel 构建成功、`pytest -q` **145 passed**。
 
-**Gate 1 与 LoopX**：`bin/loopx-flow gate verify contract v2-scenario` 与 `gate verify decisions v2-scenario` 均 `[GATE PASS]`（`contract_sha=255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea`）；`doctor` 通过、`drift_alarms=[]`、`change_quality_qualification=disabled` 与 Draft PR `pr_review readiness=false` 仍为已记录的非漂移项，未启用门禁、未代签或合入。
+**Gate 1 与 LoopX（更正，历史快照）**：`bin/loopx-flow gate verify contract v2-scenario` 与 `gate verify decisions v2-scenario` 均 `[GATE PASS]`（`contract_sha=255de02348bd6d8159aba6cd6d52e6310c567ce158b576f8efe029a84dd3fbea`）；`doctor` 通过、`drift_alarms=[]`。该轮 `change_quality_qualification=disabled`、Draft PR `pr_review readiness=false` 与 `pre-review` L0 六项通过 / 治理检查两条失败 / L1 缺回执均为当轮历史状态；CODE 第 3 轮负责人已链接本地 lib 至固定版完整原库并开启本 Goal 质量资格，本轮 `check --goal-id v2-scenario-goal` 后 L0 七项、L1 与严格收据均通过。未代签或合入。
 
-## 6. 未运行项
+### 7.6 未运行项
 
 - 真实模型与 41 条真实样本、真实客户数据、原始日志与人工浏览器视觉验收（SHIY-5 另行处理）。
 - 主机 OS 用户隔离确认、旧 Excel 批量脚本与批量评测（V6 范围）。

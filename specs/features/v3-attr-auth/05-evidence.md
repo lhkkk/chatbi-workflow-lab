@@ -66,3 +66,13 @@
 - **实现与断言**：`extract` 的 `timeRange` 增加 `time_source`（`explicit`/`default_yesterday`/拒绝态 `null`）；`apply_perspective` 在两端与方向可解析且通过鉴权时，缺时间默认 `昨天` 并标注 `time_source="default_yesterday"`，直接生成标准问题（203 normal/degraded_candidate），不再追问；端点等其余缺参仍返回 202 `clarification`（`missingSlots=["endpoints"]`）；403 空值结构与物理流向/权限不变量保持不变。新增 3 项变更测试，V3 单测 14 passed。
 - **门禁与收据**：`npm run verify` 全绿（mypy strict 19 文件、ruff、wheel、`pytest -q` **160 passed**）；`bin/loopx-flow check --goal-id v3-attr-auth-goal` 严格收据 `ok=true`，`Default Semantic Review` blocker 0 / advisory 0；`gate verify contract/decisions` 均 `[GATE PASS]`。
 - **未运行与待办**：两层 Flask 接线、Streamlit 页面、哨兵 Observe、真实模型与 41 条真实样本（SHIY-5）、Gate 2 独立复核与归档；**契约修订与 Gate 1 重新冻结待负责人亲自完成**，未代签、未合入。
+
+## 9. 正式修订冻结契约（负责人授权，待重签 Gate 1）
+
+> §8 记录的是「中断恢复演练期间不改写冻结文档」的阶段处置；本节为该演练之后的独立步骤：负责人已明确同意正式修订冻结契约，授权回写 `DEC-01` / `REQ-TIME-01` 并删除测试内 `CHANGE_OVERRIDES`。
+
+- **修订范围**：`01-decisions.md`（`ADR-V3-01`、`Streamlit` 展示口径）、`02-prd.md`（`REQ-TIME-01`、`V3-02`、反例）、`03-stories.md`（`Story-1` 保持与 `AC-1` 1:1）、`04-contract.md`（`REQ-TIME-01`、§2.1 `timeRange`/`time_source`、§2.2.1、§2.4、§2.5 F2、§3 `BINDING-ALL` 15 键、§4.0 标签矩阵、`V3-02` 203 夹具、AC-1、Verification Plan、任务表）、`tests/test_chatbi_attributes.py`（删除 `CHANGE_OVERRIDES`，直接按 `CORE_KEYS` 含 `time_source` 与修订后夹具逐字段深比较）。
+- **契约变更**：`V3-02` 由 202 `clarification`（缺时间追问）改为 203 `normal`（默认补齐“昨天”、`timeRange.time_source="default_yesterday"`、顶层 `time_source="default_yesterday"`）；显式时间为 `explicit`、403/400/500 为 `null`；其余缺参仍返回 202 `clarification`（`missingSlots=["endpoints"]`）；`BINDING-ALL` 由 14 键增至 15 键（新增 `$.time_source`）。
+- **固定版 `24b1870` 实测反应**：`gate verify contract` 因新 SHA 与锁定基线 `750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903` 不一致而 `[FAIL-CLOSED] CONTRACT_TAMPERED`（`exit=1`，物理熔断，属预期）；`gate verify decisions` 仍 `[GATE PASS]`（文本校验）；`status --next` 为 `NOT_VERIFIED`、`stage=gate1`、`gate1_contract=blocked/reason_code=contract_tampered`；`check` 在重签前受 `verifyContractStage` 阻断。真实反应已记入本机 `.local/loopx-experience/v3-dev.md`。
+- **本轮验证**：`npm run verify` 全绿（mypy strict、ruff、wheel、`pytest -q` **160 passed**）；固定版 `contract-spec.js verify` `ok=true`（`goal_id=v3-attr-auth-goal`、`Story-1`–`Story-4` 与 AC 1:1、写入范围解析覆盖源码 glob、测试 glob 与 `05-evidence.md`）；8 条夹具 JSON 解析与 `BINDING-ALL` 15 键一致。
+- **交接与待签**：推送 PR #9 后由 `approve contract v3-attr-auth --prepare` 生成新 `contract_sha` 与 Gate 1 授权评论模板，**待负责人亲自在 PR #9 重签 Gate 1**；执行方不代签、不合入、不切审核中，重签后再执行 `approve contract` 与 `check` 刷新严格收据。

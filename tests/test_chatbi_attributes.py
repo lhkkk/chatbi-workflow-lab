@@ -21,6 +21,7 @@ CORE_KEYS = (
     "resultType",
     "modelStatus",
     "timeRange",
+    "time_source",
     "endpoints",
     "results",
     "intermediateResult_attributes",
@@ -57,73 +58,17 @@ def _run(case: Data) -> Data:
     )
 
 
-# 真实业务变更演练（负责人 2026-12-25T07:18:13Z 授权）：
-# 缺时间不再追问，默认补齐“昨天”并标注 time_source="default_yesterday"；其余缺参仍追问。
-# 冻结契约 04-contract.md 不改写；变更预期在此显式覆盖并由 05-evidence.md 记录待再冻结。
-CHANGE_OVERRIDES: dict[str, Data] = {
-    "V3-02": {
-        "statusCode": 203,
-        "resultType": "normal",
-        "modelStatus": "succeeded",
-        "timeRange": {"value": "昨天", "missing": False, "time_source": "default_yesterday"},
-        "time_source": "default_yesterday",
-        "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"},
-        "results": [
-            {
-                "standardQuestion": "查询昨天从甲地流向乙地的流出流量",
-                "physicalFlow": {"from": "甲地", "to": "乙地"},
-                "view": {
-                    "local": "甲地",
-                    "remote": "乙地",
-                    "direction": "outflow",
-                    "localType": "城域网",
-                    "remoteType": "IDC",
-                },
-                "scenario": {"level1": None, "level2": None, "level3": None},
-                "attributes": {
-                    "时间": "昨天",
-                    "本端": "甲地",
-                    "对端": "乙地",
-                    "流向": "流出",
-                    "数据类型": "流量",
-                },
-            }
-        ],
-        "intermediateResult_attributes": {
-            "时间": "昨天",
-            "本端": "甲地",
-            "对端": "乙地",
-            "流向": "流出",
-            "数据类型": "流量",
-        },
-        "viewSwapCount": 0,
-        "error": None,
-    }
-}
-
-
 @pytest.mark.parametrize("case_id", [f"V3-0{i}" for i in range(1, 9)])
 def test_contract_fixtures_core_fields(case_id: str) -> None:
     case = FIXTURES[case_id]
     actual = _run(case)
-    expected: Data = dict(CHANGE_OVERRIDES.get(case_id) or case["expected"])
+    expected: Data = dict(case["expected"])
     for key in CORE_KEYS:
-        left, right = actual[key], expected[key]
-        if (
-            key == "timeRange"
-            and isinstance(left, dict)
-            and isinstance(right, dict)
-            and "time_source" not in right
-        ):
-            left = {k: v for k, v in left.items() if k != "time_source"}
-        assert left == right, (case_id, key)
-    if case_id in CHANGE_OVERRIDES:
-        assert actual["time_source"] == "default_yesterday"
-        assert actual.get("clarification", {}).get("needed") is not True
-    elif expected["timeRange"] is None:
-        assert actual["time_source"] is None
+        assert actual[key] == expected[key], (case_id, key)
+    if isinstance(expected["timeRange"], dict):
+        assert expected["timeRange"]["time_source"] == expected["time_source"]
     else:
-        assert actual["time_source"] == "explicit"
+        assert expected["time_source"] is None
 
 
 def test_neg_auth_01_single_endpoint_not_approved() -> None:

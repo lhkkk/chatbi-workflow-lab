@@ -20,6 +20,7 @@ from workflow_lab.chatbi_protocol import (
     valid_result,
 )
 from workflow_lab.chatbi_scenario import ScenarioEngine, _blank_response
+from workflow_lab.chatbi_v3 import V3Engine, _envelope
 
 Model = Callable[[str], tuple[int, Data]]
 
@@ -59,6 +60,7 @@ def algorithm(
     models: Sequence[Model],
     *,
     scenario: ScenarioEngine | None = None,
+    v3: V3Engine | None = None,
 ) -> Flask:
     app = service(__name__)
 
@@ -72,6 +74,8 @@ def algorithm(
             and compare_digest(supplied, ("Bearer " + b.token).encode())
         ]
         if matches != [instance]:
+            if v3 is not None:
+                return _envelope(v3.blank(403), v3.submit_calls), 401
             return envelope(403), 401
         g.binding = matches[0]
         return None
@@ -81,8 +85,16 @@ def algorithm(
         try:
             body = read_input(internal=True)
         except (ValueError, TypeError):
+            if v3 is not None:
+                return _envelope(v3.blank(400), v3.submit_calls), 200
             return envelope(400), 200
         text = body["userInput"]
+        if v3 is not None:
+            if not v3.allows(text, g.binding, v3.directives):
+                return _envelope(v3.blank(403), v3.submit_calls), 200
+            if not models:
+                return _envelope(v3.blank(500, state="not_called"), v3.submit_calls), 200
+            return v3.analyze(text, g.binding, models), 200
         if scenario is not None:
             if not scenario.allows(text, g.binding, scenario.directives):
                 return _blank_response(403), 200

@@ -19,6 +19,7 @@ from workflow_lab.chatbi_protocol import (
     valid_result,
 )
 from workflow_lab.chatbi_scenario import ScenarioEngine, _blank_response
+from workflow_lab.chatbi_v3 import V3Engine, _envelope
 
 Sender = Callable[[Data, str], tuple[int, Data]]
 
@@ -109,6 +110,7 @@ def orchestrator(
     *,
     disabled: bool = True,
     scenario: ScenarioEngine | None = None,
+    v3: V3Engine | None = None,
 ) -> Flask:
 
     app = service(__name__)
@@ -122,7 +124,23 @@ def orchestrator(
         try:
             body = read_input(internal=False)
         except (ValueError, TypeError):
+            if v3 is not None:
+                return _envelope(v3.blank(400), v3.submit_calls), 200
             return (_blank_response(400) if scenario else envelope(400)), 200
+        if v3 is not None:
+            if not v3.allows(body["userInput"], binding, v3.directives):
+                return _envelope(v3.blank(403), v3.submit_calls), 200
+            try:
+                http, reply = send(body, binding.token)
+                if http == 401:
+                    return _envelope(v3.blank(403), v3.submit_calls), 200
+                if http != 200:
+                    return _envelope(v3.blank(500, state=None), v3.submit_calls), 502
+                return v3.adapt(binding, body, reply), 200
+            except (TimeoutError, OSError, HTTPException):
+                return _envelope(v3.blank(500, state=None), v3.submit_calls), 504
+            except (KeyError, ValueError, TypeError, IndexError, AttributeError):
+                return _envelope(v3.blank(500, state=None), v3.submit_calls), 502
         if scenario is not None:
             if not scenario.allows(body["userInput"], binding, scenario.directives):
                 return _blank_response(403), 200

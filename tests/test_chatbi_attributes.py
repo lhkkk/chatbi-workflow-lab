@@ -76,8 +76,8 @@ CHANGE_OVERRIDES: dict[str, Data] = {
                     "local": "甲地",
                     "remote": "乙地",
                     "direction": "outflow",
-                    "localType": None,
-                    "remoteType": None,
+                    "localType": "城域网",
+                    "remoteType": "IDC",
                 },
                 "scenario": {"level1": None, "level2": None, "level3": None},
                 "attributes": {
@@ -106,13 +106,23 @@ CHANGE_OVERRIDES: dict[str, Data] = {
 def test_contract_fixtures_core_fields(case_id: str) -> None:
     case = FIXTURES[case_id]
     actual = _run(case)
-    expected = CHANGE_OVERRIDES.get(case_id, case["expected"])
+    expected: Data = dict(CHANGE_OVERRIDES.get(case_id) or case["expected"])
     for key in CORE_KEYS:
-        assert actual[key] == expected[key], (case_id, key)
+        left, right = actual[key], expected[key]
+        if (
+            key == "timeRange"
+            and isinstance(left, dict)
+            and isinstance(right, dict)
+            and "time_source" not in right
+        ):
+            left = {k: v for k, v in left.items() if k != "time_source"}
+        assert left == right, (case_id, key)
     if case_id in CHANGE_OVERRIDES:
         assert actual["time_source"] == "default_yesterday"
         assert actual.get("clarification", {}).get("needed") is not True
-    elif case_id == "V3-01":
+    elif expected["timeRange"] is None:
+        assert actual["time_source"] is None
+    else:
         assert actual["time_source"] == "explicit"
 
 

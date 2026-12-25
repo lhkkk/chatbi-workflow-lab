@@ -21,14 +21,17 @@ BETWEEN = re.compile(rf"(?:{TIME_RE.pattern})?({PLACE})和({PLACE})之间的流�
 INFLOW = re.compile(rf"(?:{TIME_RE.pattern})?({PLACE})从({PLACE})流入的流量")
 FORBIDDEN = {"code": "FORBIDDEN", "message": "权限不足"}
 CLARIFICATION_QUESTION = "请问您想查询哪个时间段？"
+DEFAULT_TIME = "昨天"
+DEFAULT_TIME_SOURCE = "default_yesterday"
+EXPLICIT_TIME_SOURCE = "explicit"
 
 
 def _time(text: str) -> dict[str, Any]:
     match = TIME_RE.search(text)
     return (
-        {"value": match[1], "missing": False}
+        {"value": match[1], "missing": False, "time_source": EXPLICIT_TIME_SOURCE}
         if match
-        else {"value": None, "missing": True}
+        else {"value": None, "missing": True, "time_source": None}
     )
 
 
@@ -165,6 +168,7 @@ def _reject(*, view_swap_count: int) -> Data:
         "degraded": False,
         "candidateOnly": False,
         "timeRange": None,
+        "time_source": None,
         "endpoints": None,
         "results": [],
         "intermediateResult_attributes": {},
@@ -184,11 +188,14 @@ def apply_perspective(
     scenario: Mapping[str, Any] | None = None,
     model_event: int | str | None = None,
 ) -> Data:
-    """Apply permission-first perspective conversion per contract §2.2."""
-    time_range = extracted["timeRange"]
+    """Apply permission-first perspective conversion per contract §2.2.
+
+    Authorized business change (2026-12-25T07:18:13Z): when time is missing but
+    endpoints and direction are available, default to 昨天 with
+    time_source="default_yesterday" instead of asking; other missing params still ask.
+    """
+    time_range = dict(extracted["timeRange"])
     endpoints = extracted["endpoints"]
-    if endpoints is None:
-        return _reject(view_swap_count=0)
     if not binding_endpoints or not set(binding_endpoints):
         return _reject(view_swap_count=0)
     types = dict(endpoint_types or {})
@@ -197,6 +204,32 @@ def apply_perspective(
     model_error = "auth_failed" if degraded else None
     result_type = "degraded_candidate" if degraded else "normal"
     model_status = "failed" if degraded else "succeeded"
+
+    if endpoints is None:
+        time_value = time_range["value"]
+        attrs = derive_attributes(text, time_value=time_value)
+        return {
+            "statusCode": 202,
+            "resultType": "clarification",
+            "modelStatus": "succeeded",
+            "modelError": None,
+            "degraded": False,
+            "candidateOnly": False,
+            "timeRange": time_range,
+            "time_source": time_range["time_source"],
+            "endpoints": None,
+            "results": [],
+            "intermediateResult_attributes": attrs,
+            "viewSwapCount": 0,
+            "clarification": {
+                "needed": True,
+                "question": "请补充本端和对端信息。",
+                "missingSlots": ["endpoints"],
+                "preservedSlots": {**attrs, "time_source": time_range["time_source"]},
+            },
+            "error": None,
+        }
+
     src, tgt = endpoints["sourceEndpoint"], endpoints["targetEndpoint"]
     direction = endpoints["direction"]
     if src == tgt:
@@ -208,41 +241,12 @@ def apply_perspective(
         return _reject(view_swap_count=0)
 
     if time_range["missing"]:
-        local, remote = (tgt, src) if single_allowed and tgt in allowed else (src, tgt)
-        label = "流入" if single_allowed and tgt in allowed else "流出"
-        attrs = derive_attributes(
-            text,
-            local=local,
-            remote=remote,
-            flow_label=label,
-        )
-        preserved = {
-            **attrs,
-            "sourceEndpoint": src,
-            "targetEndpoint": tgt,
-            "direction": direction,
+        time_range = {
+            "value": DEFAULT_TIME,
+            "missing": False,
+            "time_source": DEFAULT_TIME_SOURCE,
         }
-        return {
-            "statusCode": 202,
-            "resultType": "clarification",
-            "modelStatus": "succeeded",
-            "modelError": None,
-            "degraded": False,
-            "candidateOnly": False,
-            "timeRange": dict(time_range),
-            "endpoints": dict(endpoints),
-            "results": [],
-            "intermediateResult_attributes": attrs,
-            "viewSwapCount": 0,
-            "clarification": {
-                "needed": True,
-                "question": CLARIFICATION_QUESTION,
-                "missingSlots": ["timeRange"],
-                "preservedSlots": preserved,
-            },
-            "error": None,
-        }
-
+    time_source = str(time_range["time_source"])
     time_value = str(time_range["value"])
     if both_allowed:
         view = _view(src, tgt, "outflow", types)
@@ -266,6 +270,7 @@ def apply_perspective(
             "degraded": degraded,
             "candidateOnly": degraded,
             "timeRange": dict(time_range),
+            "time_source": time_source,
             "endpoints": dict(endpoints),
             "results": items,
             "intermediateResult_attributes": intermediate,
@@ -288,6 +293,7 @@ def apply_perspective(
         "degraded": degraded,
         "candidateOnly": degraded,
         "timeRange": dict(time_range),
+        "time_source": time_source,
         "endpoints": dict(endpoints),
         "results": [item],
         "intermediateResult_attributes": dict(item["attributes"]),

@@ -76,3 +76,10 @@
 - **固定版 `24b1870` 实测反应**：`gate verify contract` 因新 SHA 与锁定基线 `750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903` 不一致而 `[FAIL-CLOSED] CONTRACT_TAMPERED`（`exit=1`，物理熔断，属预期）；`gate verify decisions` 仍 `[GATE PASS]`（文本校验）；`status --next` 为 `NOT_VERIFIED`、`stage=gate1`、`gate1_contract=blocked/reason_code=contract_tampered`；`check` 在重签前受 `verifyContractStage` 阻断。真实反应已记入本机 `.local/loopx-experience/v3-dev.md`。
 - **本轮验证**：`npm run verify` 全绿（mypy strict、ruff、wheel、`pytest -q` **160 passed**）；固定版 `contract-spec.js verify` `ok=true`（`goal_id=v3-attr-auth-goal`、`Story-1`–`Story-4` 与 AC 1:1、写入范围解析覆盖源码 glob、测试 glob 与 `05-evidence.md`）；8 条夹具 JSON 解析与 `BINDING-ALL` 15 键一致。
 - **交接与待签**：推送 PR #9 后由 `approve contract v3-attr-auth --prepare` 生成新 `contract_sha` 与 Gate 1 授权评论模板，**待负责人亲自在 PR #9 重签 Gate 1**；执行方不代签、不合入、不切审核中，重签后再执行 `approve contract` 与 `check` 刷新严格收据。
+
+## 10. CODE 第 2 轮：新 Gate 1 重签与 Flask 两层接线
+
+- **Gate 1 重签**：负责人 `lhkkk` 于 `2026-12-25T07:38:05Z` 在 PR #9 发布 `gate=1;mode=single_owner;contract_sha=29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed;spec_commit=e04d16deb55254210576b92479efe59aa0d6f100;approver=lhkkk;...`；`bin/loopx-flow approve contract v3-attr-auth` 锁定新指纹，`gate verify contract/decisions` 均 `[GATE PASS]`，审批落款提交 `289441e613ced1e0952fdc6fff7dc68c381dacc4`。
+- **TDD 顺序**：先提交两层回归失败测试 `3a95504d838ddc3cced29d73fe4518c3c69a185b`（`ModuleNotFoundError: workflow_lab.chatbi_v3`），再提交实现 `67987692547142faa53b900ec6d97b5efc030e5c`。
+- **两层接线**：新增 `src/workflow_lab/chatbi_v3.py`（`V3Directives`、`parse_v3_directives`、`V3Engine`、`_envelope`）；`chatbi_algorithm.algorithm()` 与 `chatbi_orchestrator.orchestrator()` 新增可选 `v3` 注入参数，未注入时 V1/V2 逐字段不变。编排层前置鉴权、算法层抽取与视角转换、两类 403 计数与空值结构、缺时间默认补齐昨天与 `time_source`、多结果 `X-ChatBI-Results: list` 协商与缺头 400 `MULTI_RESULT_UNSUPPORTED`、脱敏白名单与零提交均已按 §2.2/§3/§4.0 落实。
+- **回归与未运行**：新增 `tests/test_chatbi_attr_contract.py`（8 条夹具 + `NEG-AUTH-01` + 缺列表头 400 + 会话隔离，共 11 项），`npm run verify` 全绿（mypy strict、ruff、wheel、`pytest -q` **171 passed**），固定版 `contract-spec.js verify` `ok=true`；Streamlit 页面、真实模型与 41 条真实样本（SHIY-5）、Gate 2 独立复核与归档仍未运行。

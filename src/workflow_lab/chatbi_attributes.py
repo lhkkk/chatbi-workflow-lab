@@ -1,0 +1,296 @@
+"""V3 core query attribute extraction and permission-perspective conversion.
+
+Pure, injectable algorithm helpers. No Flask/service wiring; V1/V2 paths stay untouched.
+Synthetic-only placeholders (e.g. 甲地/乙地) and RFC 5737 text are used in tests.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+Data = dict[str, Any]
+
+PLACE = r"[一-龥]{1,8}地"
+TIME_VALUES = ("今天", "昨天", "前天")
+TIME_RE = re.compile(r"(今天|昨天|前天)")
+DIRECT_OUT = re.compile(rf"(?:{TIME_RE.pattern})?({PLACE})到({PLACE})的流出流量")
+FLOW_OUT = re.compile(rf"(?:{TIME_RE.pattern})?从({PLACE})流向({PLACE})的流量")
+BETWEEN = re.compile(rf"(?:{TIME_RE.pattern})?({PLACE})和({PLACE})之间的流量")
+INFLOW = re.compile(rf"(?:{TIME_RE.pattern})?({PLACE})从({PLACE})流入的流量")
+FORBIDDEN = {"code": "FORBIDDEN", "message": "权限不足"}
+CLARIFICATION_QUESTION = "请问您想查询哪个时间段？"
+
+
+def _time(text: str) -> dict[str, Any]:
+    match = TIME_RE.search(text)
+    return (
+        {"value": match[1], "missing": False}
+        if match
+        else {"value": None, "missing": True}
+    )
+
+
+def extract(text: str) -> Data:
+    """Extract the two core attributes: timeRange and endpoints."""
+    value = _time(text)
+    for pattern, direction in (
+        (DIRECT_OUT, "outbound"),
+        (FLOW_OUT, "outbound"),
+        (BETWEEN, "bidirectional"),
+        (INFLOW, "inbound"),
+    ):
+        match = pattern.fullmatch(text.strip())
+        if match:
+            groups = match.groups()
+            last_two = groups[-2:]
+            return {
+                "timeRange": value,
+                "endpoints": {
+                    "sourceEndpoint": last_two[0],
+                    "targetEndpoint": last_two[1],
+                    "direction": direction,
+                },
+            }
+    return {"timeRange": value, "endpoints": None}
+
+
+def derive_attributes(
+    text: str,
+    *,
+    time_value: str | None = None,
+    local: str | None = None,
+    remote: str | None = None,
+    flow_label: str | None = None,
+) -> Data:
+    """Derive Chinese attribute keys per contract §2.2.1."""
+    attrs: Data = {}
+    if time_value:
+        attrs["时间"] = time_value
+    if local:
+        attrs["本端"] = local
+    if remote:
+        attrs["对端"] = remote
+    if flow_label:
+        attrs["流向"] = flow_label
+    if "流量" in text:
+        attrs["数据类型"] = "流量"
+    return attrs
+
+
+def merge_slots(preserved: Data, time_value: str) -> Data:
+    """Restore endpoints and direction after a time-only clarification reply."""
+    if time_value not in TIME_VALUES:
+        raise ValueError("unsupported time value")
+    endpoints = {
+        "sourceEndpoint": preserved["sourceEndpoint"],
+        "targetEndpoint": preserved["targetEndpoint"],
+        "direction": preserved["direction"],
+    }
+    return {
+        "timeRange": {"value": time_value, "missing": False},
+        "endpoints": endpoints,
+        "questions": _questions(time_value, endpoints),
+    }
+
+
+def _questions(time_value: str, endpoints: Data) -> list[str]:
+    src, tgt = endpoints["sourceEndpoint"], endpoints["targetEndpoint"]
+    direction = endpoints["direction"]
+    if direction == "bidirectional":
+        return [
+            f"查询{time_value}从{src}流向{tgt}的流出流量",
+            f"查询{time_value}{src}从{tgt}流入的流量",
+        ]
+    if direction == "inbound":
+        return [f"查询{time_value}{src}从{tgt}流入的流量"]
+    return [f"查询{time_value}从{src}流向{tgt}的流出流量"]
+
+
+def _view(
+    local: str,
+    remote: str,
+    direction: str,
+    endpoint_types: Mapping[str, str],
+) -> Data:
+    return {
+        "local": local,
+        "remote": remote,
+        "direction": direction,
+        "localType": endpoint_types.get(local),
+        "remoteType": endpoint_types.get(remote),
+    }
+
+
+def _result_item(
+    time_value: str,
+    endpoints: Data,
+    view: Data,
+    text: str,
+    scenario: Mapping[str, Any],
+) -> Data:
+    direction = view["direction"]
+    flow = (
+        {"from": view["remote"], "to": view["local"]}
+        if direction == "inflow"
+        else {"from": view["local"], "to": view["remote"]}
+    )
+    question = (
+        f"查询{time_value}{view['local']}从{view['remote']}流入的流量"
+        if direction == "inflow"
+        else f"查询{time_value}从{view['local']}流向{view['remote']}的流出流量"
+    )
+    return {
+        "standardQuestion": question,
+        "physicalFlow": flow,
+        "view": view,
+        "scenario": dict(scenario),
+        "attributes": derive_attributes(
+            text,
+            time_value=time_value,
+            local=view["local"],
+            remote=view["remote"],
+            flow_label="流入" if direction == "inflow" else "流出",
+        ),
+    }
+
+
+def _reject(*, view_swap_count: int) -> Data:
+    return {
+        "statusCode": 403,
+        "resultType": "rejected",
+        "modelStatus": "not_called",
+        "modelError": None,
+        "degraded": False,
+        "candidateOnly": False,
+        "timeRange": None,
+        "endpoints": None,
+        "results": [],
+        "intermediateResult_attributes": {},
+        "viewSwapCount": view_swap_count,
+        "error": dict(FORBIDDEN),
+    }
+
+
+def apply_perspective(
+    extracted: Data,
+    text: str,
+    *,
+    binding_endpoints: Sequence[str],
+    query_approved: bool = False,
+    endpoint_types: Mapping[str, str] | None = None,
+    injected_endpoint_swap: Sequence[str] | None = None,
+    scenario: Mapping[str, Any] | None = None,
+    model_event: int | str | None = None,
+) -> Data:
+    """Apply permission-first perspective conversion per contract §2.2."""
+    time_range = extracted["timeRange"]
+    endpoints = extracted["endpoints"]
+    if endpoints is None:
+        return _reject(view_swap_count=0)
+    if not binding_endpoints or not set(binding_endpoints):
+        return _reject(view_swap_count=0)
+    types = dict(endpoint_types or {})
+    scene = dict(scenario or {"level1": None, "level2": None, "level3": None})
+    degraded = model_event == 401
+    model_error = "auth_failed" if degraded else None
+    result_type = "degraded_candidate" if degraded else "normal"
+    model_status = "failed" if degraded else "succeeded"
+    src, tgt = endpoints["sourceEndpoint"], endpoints["targetEndpoint"]
+    direction = endpoints["direction"]
+    if src == tgt:
+        return _reject(view_swap_count=0)
+    allowed = set(binding_endpoints)
+    both_allowed = src in allowed and tgt in allowed
+    single_allowed = (src in allowed) ^ (tgt in allowed)
+    if not both_allowed and not (single_allowed and query_approved):
+        return _reject(view_swap_count=0)
+
+    if time_range["missing"]:
+        local, remote = (tgt, src) if single_allowed and tgt in allowed else (src, tgt)
+        label = "流入" if single_allowed and tgt in allowed else "流出"
+        attrs = derive_attributes(
+            text,
+            local=local,
+            remote=remote,
+            flow_label=label,
+        )
+        preserved = {
+            **attrs,
+            "sourceEndpoint": src,
+            "targetEndpoint": tgt,
+            "direction": direction,
+        }
+        return {
+            "statusCode": 202,
+            "resultType": "clarification",
+            "modelStatus": "succeeded",
+            "modelError": None,
+            "degraded": False,
+            "candidateOnly": False,
+            "timeRange": dict(time_range),
+            "endpoints": dict(endpoints),
+            "results": [],
+            "intermediateResult_attributes": attrs,
+            "viewSwapCount": 0,
+            "clarification": {
+                "needed": True,
+                "question": CLARIFICATION_QUESTION,
+                "missingSlots": ["timeRange"],
+                "preservedSlots": preserved,
+            },
+            "error": None,
+        }
+
+    time_value = str(time_range["value"])
+    if both_allowed:
+        view = _view(src, tgt, "outflow", types)
+        items = [
+            _result_item(time_value, endpoints, view, text, scene),
+        ]
+        if direction == "bidirectional":
+            items.append(
+                _result_item(
+                    time_value, endpoints, _view(src, tgt, "inflow", types), text, scene
+                )
+            )
+            intermediate = derive_attributes(text, time_value=time_value, local=src, remote=tgt)
+        else:
+            intermediate = dict(items[0]["attributes"])
+        return {
+            "statusCode": 203,
+            "resultType": result_type,
+            "modelStatus": model_status,
+            "modelError": model_error,
+            "degraded": degraded,
+            "candidateOnly": degraded,
+            "timeRange": dict(time_range),
+            "endpoints": dict(endpoints),
+            "results": items,
+            "intermediateResult_attributes": intermediate,
+            "viewSwapCount": 0,
+            "error": None,
+        }
+
+    local = tgt if tgt in allowed else src
+    remote = src if local == tgt else tgt
+    view_direction = "inflow" if local == tgt else "outflow"
+    if injected_endpoint_swap and injected_endpoint_swap[0] not in allowed:
+        return _reject(view_swap_count=1)
+    view = _view(local, remote, view_direction, types)
+    item = _result_item(time_value, endpoints, view, text, scene)
+    return {
+        "statusCode": 203,
+        "resultType": result_type,
+        "modelStatus": model_status,
+        "modelError": model_error,
+        "degraded": degraded,
+        "candidateOnly": degraded,
+        "timeRange": dict(time_range),
+        "endpoints": dict(endpoints),
+        "results": [item],
+        "intermediateResult_attributes": dict(item["attributes"]),
+        "viewSwapCount": 1,
+        "error": None,
+    }

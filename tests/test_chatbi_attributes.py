@@ -34,7 +34,7 @@ def _contract_fixtures() -> dict[str, Data]:
     matches = sorted(Path("specs").glob("*/v3-attr-auth/04-contract.md"))
     assert matches, "v3-attr-auth 04-contract.md not found"
     text = matches[-1].read_text(encoding="utf-8")
-    blocks = [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", text, re.S)]
+    blocks = [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", text, re.DOTALL)]
     return {item["case_id"]: item for item in blocks if "case_id" in item}
 
 

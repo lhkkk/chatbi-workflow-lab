@@ -1,6 +1,6 @@
 # Quality & Verification Evidence: v3-attr-auth
 
-> SPEC 第 1 轮证据快照。业务 AC-1–AC-4 的自动化执行留至 Gate 1 授权后，本轮结果为 `NOT_RUN`；本文件不硬编码自身指纹，最终完整提交号、PR 编号与远端 CI 结果记于 SHIY-9 任务结论与 PR 正文。
+> SPEC 证据快照（含第 1 轮基线与第 2 轮返修）。业务 AC-1–AC-4 的自动化执行留至 Gate 1 授权后，结果为 `NOT_RUN`；本文件不硬编码自身指纹，最终完整提交号、PR 编号与远端 CI 结果记于 SHIY-9 任务结论与 PR 正文。
 
 ## 1. 基线与 Goal 核对
 
@@ -32,7 +32,18 @@
 | `build` | `npm run build` | `0` | passed（wheel 构建成功） |
 | `test` | `npm run test` | `0` | passed（`146 passed`，V1/V2 基线全绿） |
 
-## 4. 未运行项
+## 4. SPEC 第 2 轮返修记录（对应 Antigravity 独立评审 4 项阻断）
+
+| 阻断项 | 修正与核验 |
+|---|---|
+| 1. 403 拒绝泄露已解析属性 | §2.2 第 4 条、§3 与 `V3-06`/`V3-07` 统一空值结构：`timeRange=null`、`endpoints=null`、`intermediateResult.attributes={}`、`results=[]`，与 `BINDING-ALL` 同步；脚本断言全部 403 用例一致 |
+| 2. `V3-06` 拒绝阶段矛盾 | §2.2 第 4 条分明「无权/未获准前置拒绝」（`V3-07`：`viewSwapCount=0`、全 0 调用）与「获准 1 次视角转换后拦截非法二次交换」（`V3-06`：`viewSwapCount=1`、`modelStatus="not_called"`、模型/下游 0 调用）；§4.0 补充两层执行与编排原样透传路径 |
+| 3. `V3-03` 缺请求头约定 | §4.0 与 AC-2 明确 `/task/process` 携带 `X-ChatBI-Results: list`（对齐 `src/workflow_lab/chatbi_http.py:32`），缺头 400 `MULTI_RESULT_UNSUPPORTED`（`P3`）单列为编排层兼容断言，不参与两层等值比较 |
+| 4. `expected_source` 与待决口径不齐 | §2.5/§4.0 补齐 `p1_pending`/`p2_pending`/`p3_pending`/`p4_pending` 与受控标签矩阵；§2.2.1/§2.4 明确 `V3-02` 中文属性含 `数据类型=流量`；§4.0 注明 `query_approved` 缺省 `false` 并新增 `NEG-AUTH-01` 单端未获准 403 反例纳入 AC-3 |
+
+第 2 轮复检：`contract-spec.js verify` `ok=true`、`errors=[]`；`extractAllowedWriteScopes` 仍为 3 项完整覆盖；8 条夹具 `BINDING-ALL` 14 键一致、标签矩阵一致；Story-1–4 与 AC-1–4 严格 1:1；本地四门禁与远端 CI 结果记于 SHIY-9 任务结论。
+
+## 5. 未运行项
 
 - 业务 AC-1–AC-4 的自动化与页面/Observe 验证：Gate 1 冻结后进入 CODE 阶段执行。
 - 真实模型、41 条真实样本、真实客户数据与原始日志：由 SHIY-5 另行处理，不进入本分支。

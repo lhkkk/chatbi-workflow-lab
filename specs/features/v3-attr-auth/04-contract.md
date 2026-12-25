@@ -59,7 +59,21 @@ view.remoteType_after == view.localType_before         # 端点类型随视角�
 viewSwapCount == 1                                     # 仅批准的一次视角转换生效
 ```
 
-4. 无任一端权限、原查询未获准、或二次交换使 `view.local` 离开授权集合时，立即 `statusCode=403`、`resultType="rejected"`、`error.code="FORBIDDEN"`、`results=[]`，视角转换未获准部分不生效，模型/规则/视角/下游调用数为 0（前置拒绝）或保留实际 `modelStatus`（生成后复核）。
+4. **拒绝分两类，均不得泄露未授权查询解析出的属性**：两类拒绝统一返回 `statusCode=403`、`resultType="rejected"`、`error.code="FORBIDDEN"`、`results=[]`，且 `timeRange=null`、`endpoints=null`、`intermediateResult.attributes={}`（空值结构，与 §3 同步口径一致）：
+   - **① 无权/未获准前置拒绝（`V3-07`）**：无任一端权限或 `query_approved=false` 时，在属性抽取与视角转换之前终止；`viewSwapCount=0`、`modelStatus="not_called"`，模型/规则/视角/下游调用全为 0。
+   - **② 已获准 1 次视角转换后拦截非法二次交换（`V3-06`）**：服务端已批准原查询的单端视角，适配器执行该次获准转换（`viewSwapCount=1`），随后由 `injected_endpoint_swap` 请求的二次交换使 `view.local` 离开授权集合时被拦截，且**在模型调用前终止**；`modelStatus="not_called"`、模型与下游调用为 0，未获准的二次交换不生效，不返回任何视角或候选结果。
+   - 生成后权限复核拒绝（如结果端点偏离授权）沿用 V1/V2 语义，保留实际 `modelStatus` 并清空结果、降级标志与两项核心属性。
+
+### 2.2.1 属性中文键确定性推导（澄清与结果路径）
+
+| 中文属性键 | 推导规则 |
+|---|---|
+| `时间` | `timeRange.value` 非空时写入同值；`timeRange.missing=true` 时省略。 |
+| `本端` / `对端` | 单向结果取 `view.local` / `view.remote`；双向查询取查询端点对 `(X, Y)`。 |
+| `流向` | 单向结果按 `view.direction` 映射 `outflow→流出`、`inflow→流入`；双向查询未指明方向时 `intermediateResult.attributes` 省略 `流向`，由 `results[*].attributes` 分别填 `流出`/`流入`。 |
+| `数据类型` | 输入含 `流量` → `流量`，否则省略；与 `timeRange` 是否缺失无关。 |
+
+按此规则，`V3-02`（输入含“流量”）的 `intermediateResult.attributes` 与 `clarification.preservedSlots` 中文键均包含 `"数据类型": "流量"`，仅省略 `时间`。
 
 ### 2.3 双向拆分与确定性推导
 
@@ -73,7 +87,7 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 
 ### 2.4 缺时间追问与续接协议
 
-`timeRange.missing=true` 时返回 `202` 与固定问题 `请问您想查询哪个时间段？`，`clarification.missingSlots=["timeRange"]`，`preservedSlots` 保留已识别的两端（`本端`/`对端`、`sourceEndpoint`/`targetEndpoint`）与 `direction`、`流向`；`results=[]`、`questions=[]`。后续答复仅补 `timeRange` 时，纯函数 `merge_slots(preservedSlots, timeRange)` 须还原两端与方向并生成标准问题，不重复追问；会话持久化与多轮重置由 V4 实现，本特性仅验证槽位合并协议。
+`timeRange.missing=true` 时返回 `202` 与固定问题 `请问您想查询哪个时间段？`，`clarification.missingSlots=["timeRange"]`，`preservedSlots` 保留已识别的两端（`本端`/`对端`、`sourceEndpoint`/`targetEndpoint`）与 `direction`、`流向`、`数据类型`；`intermediateResult.attributes` 的中文键按 §2.2.1 完整填充（含 `"数据类型": "流量"`，仅省略 `时间`）；`results=[]`、`questions=[]`。后续答复仅补 `timeRange` 时，纯函数 `merge_slots(preservedSlots, timeRange)` 须还原两端与方向并生成标准问题，不重复追问；会话持久化与多轮重置由 V4 实现，本特性仅验证槽位合并协议。
 
 ### 2.5 已确认事实与待确认口径
 
@@ -82,10 +96,12 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 | F1 | 三服务边界、蛇形/驼峰归一化、状态字典、身份与脱敏白名单沿用 V1 冻结契约 | 已确认事实 |
 | F2 | `DEC-01`/`DEC-02`/`DEC-03`/`DEC-04` 与 `REQ-TIME-01`/`REQ-FLOW-01`/`REQ-AUTH-01`/`REQ-CHAT-02` | 已确认事实（SHIY-4） |
 | F3 | 只读参考 `reference/chatbi-1.3:baseline/test_baseline.py:test_perspective` 的不变量 `(本端,对端,流向)=(南京,上海,流出) → (上海,南京,流入)` | 已确认只读事实 |
-| `P1` | `inbound` 输入是否统一归一到“来源→目标”的 `physicalFlow` | 待负责人决策 |
-| `P2` | 端点类型是否固定为合成枚举 `{"城域网","IDC",null}` 并同步交换 | 待负责人决策 |
-| `P3` | 双向拆分时是否沿用 V1 `X-ChatBI-Results: list` 协商与 400 `MULTI_RESULT_UNSUPPORTED` | 待负责人决策 |
-| `P4` | 仅单端权限下“两地之间”查询是否仅输出获准方向项并拒绝未获准方向 | 待负责人决策 |
+| `P1` / `p1_pending` | `inbound` 输入是否统一归一到“来源→目标”的 `physicalFlow` | 待负责人决策；涉及 `inbound` 预期的夹具须标 `p1_pending` |
+| `P2` / `p2_pending` | 端点类型是否固定为合成枚举 `{"城域网","IDC",null}` 并同步交换 | 待负责人决策；涉及 `localType`/`remoteType` 具体值的夹具须标 `p2_pending` |
+| `P3` / `p3_pending` | 双向拆分时是否沿用 V1 `X-ChatBI-Results: list` 协商与 400 `MULTI_RESULT_UNSUPPORTED` | 待负责人决策；双向夹具须标 `p3_pending` |
+| `P4` / `p4_pending` | 仅单端权限下“两地之间”查询是否仅输出获准方向项并拒绝未获准方向 | 待负责人决策；单端双向相关夹具须标 `p4_pending` |
+
+**预期来源受控标签**（与 `02-prd.md` 待决标记一致，组合值以 ` + ` 连接）：`confirmed_rule`、`stub_contract`、`p1_pending`、`p2_pending`、`p3_pending`、`p4_pending`。逐用例标签见 §4.0 标签矩阵；`p*_pending` 项未获批准前不得视为已冻结预期。
 
 ## 3. 响应字段绑定与状态口径
 
@@ -94,7 +110,7 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 | 字段 | 实际路径 | 核对口径 |
 |---|---|---|
 | `statusCode`、`resultType`、`modelStatus`、`modelError`、`degraded`、`candidateOnly`、`clarification`、`error` | `$.<字段>` | 业务 203 不推断模型成功；拒绝/错误/澄清 `results=[]` |
-| `timeRange`、`endpoints` | `$.timeRange`、`$.endpoints` | 两项核心属性逐字段一致；与 `intermediateResult.attributes` 中文键同步 |
+| `timeRange`、`endpoints` | `$.timeRange`、`$.endpoints` | 203/202 态逐字段一致，与 `intermediateResult.attributes` 中文键按 §2.2.1 同步；**400/403/500 拒绝或错误态统一为 `null`/`null`**，且 `intermediateResult.attributes={}`、`results=[]`，不泄露未授权查询解析出的属性 |
 | `results`、`intermediateResult_attributes` | `$.results`、`$.intermediateResult.attributes` | 双向两项同序；逐项比较 `standardQuestion`/`physicalFlow`/`view`/`attributes`；`view` 须满足 §2.2 不变量 |
 | `viewSwapCount`、`submitCalls` | `$.viewSwapCount`、`$.submitCalls` | 测试控制面可观测计数：仅批准的一次视角转换计 1；降级/正常 `submitCalls=0` |
 
@@ -128,13 +144,34 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 | 桩指令 | 类型 | 执行方式 |
 |---|---|---|
 | `binding_endpoints` | 字符串数组 | 替换测试主体绑定的服务端授权端点表 |
-| `query_approved` | 布尔 | 服务端策略对原查询的单端视角批准决定 |
+| `query_approved` | 布尔，**缺省 `false`** | 服务端策略对原查询的单端视角批准决定。两端均在 `binding_endpoints` 时无需单端视角，直接放行；仅单端授权且 `query_approved=false` 须 403 拒绝、`viewSwapCount=0`（见反例 `NEG-AUTH-01`） |
 | `endpoint_types` | 端点→合成类型字典 | 注入端点类型表，用于验证 `localType`/`remoteType` 随视角同步交换 |
-| `injected_endpoint_swap` | 字符串数组 | 请求二次视角交换，将 `view.local`/`view.remote` 设为指定值；若 `view.local` 越出授权集合须在前置拒绝 |
+| `injected_endpoint_swap` | 字符串数组 | 在已获准的 1 次视角转换后请求二次交换，将 `view.local`/`view.remote` 设为指定值；若 `view.local` 越出授权集合，须在模型调用前拦截并终止（见 §2.2 第 4 条②） |
 | `injected_model_event` | `401` / `503` / `"TimeoutError"` | 模型传输桩返回对应事件，不重试、不换模型 |
 | `injected_scenario` | `{level1,level2,level3}` | V2 场景链桩，保持与 V2 兼容、减少跨特性耦合 |
 
-两层构造：对 `/algorithm/analyze`（内部）发送真实 HTTP 负载 + 有效内部 Bearer；对 `/task/process`（对外）发送同一负载，编排层配置相同主体绑定与策略；按 `BINDING-ALL` 全字段深比较。所有输入仅含虚构地点（甲地/乙地/丙地）、RFC 5737 文档保留网段与合成组织名，且避开 V1 夹具 A（`昨天甲地到乙地的流出流量`）与 B（`昨天从甲地流向乙地的流量`）。
+**两层构造与执行路径**：对 `/algorithm/analyze`（内部）发送真实 HTTP 负载 + 有效内部 Bearer；对 `/task/process`（对外）发送同一负载，编排层配置相同主体绑定与策略；按 `BINDING-ALL` 全字段深比较。
+- 编排前置鉴权：两端均授权或 `query_approved=true` 时放行至算法；无权/未获准直接返回 403（`viewSwapCount=0`），不调用算法。
+- 放行后由算法/适配器执行属性抽取、获准的单次视角转换与非法二次交换拦截；编排对算法返回的 403 与 `viewSwapCount=1` 原样透传（不重置计数、不追加视角转换），确保 `V3-06` 在 `/task/process` 与 `/algorithm/analyze` 按 `BINDING-ALL` 逐字段一致。
+- **多结果请求头约定**：`V3-03` 双向拆分的两层深比较中，`/task/process` 携带 `X-ChatBI-Results: list`（与 `src/workflow_lab/chatbi_http.py:32` 一致）；缺该头返回业务 400 `MULTI_RESULT_UNSUPPORTED`（`P3`）单列为**编排层兼容断言**，不参与两层等值比较。
+
+**单端未获准拒绝反例（AC-3 单测反例，不占合成样例编号）**：`NEG-AUTH-01`：`userInput="前天甲地到乙地的流出流量"`、`binding_endpoints=["乙地"]`、`query_approved` 缺省 `false` → 期望 `statusCode=403`、`resultType="rejected"`、`modelStatus="not_called"`、`timeRange=null`、`endpoints=null`、`results=[]`、`intermediateResult.attributes={}`、`viewSwapCount=0`、`submitCalls=0`、`error={"code":"FORBIDDEN","message":"权限不足"}`。
+
+**逐用例 `expected_source` 受控标签矩阵**：
+
+| 用例 | 受控标签 | 依据 |
+|---|---|---|
+| `V3-01` | `confirmed_rule + p2_pending` | 已确认规则；`localType`/`remoteType` 取合成枚举依赖 `P2` |
+| `V3-02` | `confirmed_rule` | `DEC-01` 确定性缺时间追问，不含端点类型与待决口径 |
+| `V3-03` | `confirmed_rule + p2_pending + p3_pending` | `DEC-02` 双向拆分；类型枚举依赖 `P2`，列表协商依赖 `P3` |
+| `V3-04` | `confirmed_rule + p2_pending` | `DEC-02` 明确单向；类型枚举依赖 `P2` |
+| `V3-05` | `confirmed_rule + p2_pending` | `DEC-03` 获准视角转换；类型同步交换取值依赖 `P2` |
+| `V3-06` | `confirmed_rule + stub_contract` | 二次交换拦截由 `injected_endpoint_swap` 桩触发 |
+| `V3-07` | `confirmed_rule` | `DEC-03` 无任一端权限前置拒绝，无桩结果依赖 |
+| `V3-08` | `confirmed_rule + p2_pending + stub_contract` | `DEC-04` 降级候选 + `injected_model_event`/`injected_scenario` 桩；类型取值依赖 `P2` |
+| `NEG-AUTH-01` | `confirmed_rule` | `query_approved` 缺省 `false` 的单端未获准拒绝 |
+
+所有输入仅含虚构地点（甲地/乙地/丙地）、RFC 5737 文档保留网段与合成组织名，且避开 V1 夹具 A（`昨天甲地到乙地的流出流量`）与 B（`昨天从甲地流向乙地的流量`）。
 
 ### 4.1 正常、缺时间与明确单向
 
@@ -142,7 +179,7 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 {
   "case_id": "V3-01",
   "category": "normal_complete",
-  "expected_source": "confirmed_rule",
+  "expected_source": "confirmed_rule + p2_pending",
   "actual_binding": "BINDING-ALL",
   "input": {"sessionId": "s-v3-01", "statusCode": 100, "userInput": "前天甲地到乙地的流出流量", "auth": {"province": "ALL", "city": "ALL"}, "binding_endpoints": ["甲地", "乙地"], "endpoint_types": {"甲地": "城域网", "乙地": "IDC"}, "injected_scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}},
   "expected": {"statusCode": 203, "resultType": "normal", "modelStatus": "succeeded", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": {"value": "前天", "missing": false}, "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}, "results": [{"standardQuestion": "查询前天从甲地流向乙地的流出流量", "physicalFlow": {"from": "甲地", "to": "乙地"}, "view": {"local": "甲地", "remote": "乙地", "direction": "outflow", "localType": "城域网", "remoteType": "IDC"}, "scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}, "attributes": {"时间": "前天", "本端": "甲地", "对端": "乙地", "流向": "流出", "数据类型": "流量"}}], "intermediateResult_attributes": {"时间": "前天", "本端": "甲地", "对端": "乙地", "流向": "流出", "数据类型": "流量"}, "viewSwapCount": 0, "submitCalls": 0, "error": null},
@@ -157,8 +194,8 @@ viewSwapCount == 1                                     # 仅批准的一次视�
   "expected_source": "confirmed_rule",
   "actual_binding": "BINDING-ALL",
   "input": {"sessionId": "s-v3-02", "statusCode": 100, "userInput": "甲地到乙地的流出流量", "auth": {"province": "ALL", "city": "ALL"}, "binding_endpoints": ["甲地", "乙地"], "endpoint_types": {"甲地": "城域网", "乙地": "IDC"}},
-  "expected": {"statusCode": 202, "resultType": "clarification", "modelStatus": "succeeded", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": true, "question": "请问您想查询哪个时间段？", "missingSlots": ["timeRange"], "preservedSlots": {"本端": "甲地", "对端": "乙地", "流向": "流出", "sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}}, "timeRange": {"value": null, "missing": true}, "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}, "results": [], "intermediateResult_attributes": {"本端": "甲地", "对端": "乙地", "流向": "流出"}, "viewSwapCount": 0, "submitCalls": 0, "error": null},
-  "basis": "REQ-TIME-01/DEC-01: 缺时间只追问 timeRange，不默认填时间；preservedSlots 保留两端与方向，merge_slots 补答昨天后不丢参"
+  "expected": {"statusCode": 202, "resultType": "clarification", "modelStatus": "succeeded", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": true, "question": "请问您想查询哪个时间段？", "missingSlots": ["timeRange"], "preservedSlots": {"本端": "甲地", "对端": "乙地", "流向": "流出", "数据类型": "流量", "sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}}, "timeRange": {"value": null, "missing": true}, "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}, "results": [], "intermediateResult_attributes": {"本端": "甲地", "对端": "乙地", "流向": "流出", "数据类型": "流量"}, "viewSwapCount": 0, "submitCalls": 0, "error": null},
+  "basis": "REQ-TIME-01/DEC-01 + §2.2.1/§2.4: 缺时间只追问 timeRange，不默认填时间；preservedSlots 与 intermediateResult.attributes 按推导含 数据类型=流量，仅省略 时间；merge_slots 补答昨天后不丢参"
 }
 ```
 
@@ -166,7 +203,7 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 {
   "case_id": "V3-04",
   "category": "explicit_single_direction",
-  "expected_source": "confirmed_rule",
+  "expected_source": "confirmed_rule + p2_pending",
   "actual_binding": "BINDING-ALL",
   "input": {"sessionId": "s-v3-04", "statusCode": 100, "userInput": "前天乙地到甲地的流出流量", "auth": {"province": "ALL", "city": "ALL"}, "binding_endpoints": ["甲地", "乙地"], "endpoint_types": {"甲地": "城域网", "乙地": "IDC"}, "injected_scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}},
   "expected": {"statusCode": 203, "resultType": "normal", "modelStatus": "succeeded", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": {"value": "前天", "missing": false}, "endpoints": {"sourceEndpoint": "乙地", "targetEndpoint": "甲地", "direction": "outbound"}, "results": [{"standardQuestion": "查询前天从乙地流向甲地的流出流量", "physicalFlow": {"from": "乙地", "to": "甲地"}, "view": {"local": "乙地", "remote": "甲地", "direction": "outflow", "localType": "IDC", "remoteType": "城域网"}, "scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}, "attributes": {"时间": "前天", "本端": "乙地", "对端": "甲地", "流向": "流出", "数据类型": "流量"}}], "intermediateResult_attributes": {"时间": "前天", "本端": "乙地", "对端": "甲地", "流向": "流出", "数据类型": "流量"}, "viewSwapCount": 0, "submitCalls": 0, "error": null},
@@ -180,7 +217,7 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 {
   "case_id": "V3-03",
   "category": "bidirectional_split",
-  "expected_source": "confirmed_rule",
+  "expected_source": "confirmed_rule + p2_pending + p3_pending",
   "actual_binding": "BINDING-ALL",
   "input": {"sessionId": "s-v3-03", "statusCode": 100, "userInput": "前天甲地和乙地之间的流量", "auth": {"province": "ALL", "city": "ALL"}, "binding_endpoints": ["甲地", "乙地"], "endpoint_types": {"甲地": "城域网", "乙地": "IDC"}, "injected_scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}},
   "expected": {"statusCode": 203, "resultType": "normal", "modelStatus": "succeeded", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": {"value": "前天", "missing": false}, "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "bidirectional"}, "results": [{"standardQuestion": "查询前天从甲地流向乙地的流出流量", "physicalFlow": {"from": "甲地", "to": "乙地"}, "view": {"local": "甲地", "remote": "乙地", "direction": "outflow", "localType": "城域网", "remoteType": "IDC"}, "scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}, "attributes": {"时间": "前天", "本端": "甲地", "对端": "乙地", "流向": "流出", "数据类型": "流量"}}, {"standardQuestion": "查询前天甲地从乙地流入的流量", "physicalFlow": {"from": "乙地", "to": "甲地"}, "view": {"local": "甲地", "remote": "乙地", "direction": "inflow", "localType": "城域网", "remoteType": "IDC"}, "scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}, "attributes": {"时间": "前天", "本端": "甲地", "对端": "乙地", "流向": "流入", "数据类型": "流量"}}], "intermediateResult_attributes": {"时间": "前天", "本端": "甲地", "对端": "乙地", "数据类型": "流量"}, "viewSwapCount": 0, "submitCalls": 0, "error": null},
@@ -194,7 +231,7 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 {
   "case_id": "V3-05",
   "category": "single_endpoint_perspective_conversion",
-  "expected_source": "confirmed_rule",
+  "expected_source": "confirmed_rule + p2_pending",
   "actual_binding": "BINDING-ALL",
   "input": {"sessionId": "s-v3-05", "statusCode": 100, "userInput": "前天甲地到乙地的流出流量", "auth": {"province": "ALL", "city": "ALL"}, "binding_endpoints": ["乙地"], "query_approved": true, "endpoint_types": {"甲地": "城域网", "乙地": "IDC"}, "injected_scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}},
   "expected": {"statusCode": 203, "resultType": "normal", "modelStatus": "succeeded", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": {"value": "前天", "missing": false}, "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}, "results": [{"standardQuestion": "查询前天乙地从甲地流入的流量", "physicalFlow": {"from": "甲地", "to": "乙地"}, "view": {"local": "乙地", "remote": "甲地", "direction": "inflow", "localType": "IDC", "remoteType": "城域网"}, "scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}, "attributes": {"时间": "前天", "本端": "乙地", "对端": "甲地", "流向": "流入", "数据类型": "流量"}}], "intermediateResult_attributes": {"时间": "前天", "本端": "乙地", "对端": "甲地", "流向": "流入", "数据类型": "流量"}, "viewSwapCount": 1, "submitCalls": 0, "error": null},
@@ -206,11 +243,11 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 {
   "case_id": "V3-06",
   "category": "endpoint_swap_no_flow_change_no_expansion",
-  "expected_source": "confirmed_rule",
+  "expected_source": "confirmed_rule + stub_contract",
   "actual_binding": "BINDING-ALL",
   "input": {"sessionId": "s-v3-06", "statusCode": 100, "userInput": "前天甲地到乙地的流出流量", "auth": {"province": "ALL", "city": "ALL"}, "binding_endpoints": ["乙地"], "query_approved": true, "endpoint_types": {"甲地": "城域网", "乙地": "IDC"}, "injected_endpoint_swap": ["甲地", "乙地"]},
-  "expected": {"statusCode": 403, "resultType": "rejected", "modelStatus": "not_called", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": {"value": "前天", "missing": false}, "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}, "results": [], "intermediateResult_attributes": {}, "viewSwapCount": 1, "submitCalls": 0, "error": {"code": "FORBIDDEN", "message": "权限不足"}},
-  "basis": "REQ-AUTH-01/ADR-V3-05: 二次交换把 view.local 设为未授权的甲地时前置拒绝；已批准的唯一转换物理流向保持甲→乙且不扩权（复核旧版端点视角失败断言）"
+  "expected": {"statusCode": 403, "resultType": "rejected", "modelStatus": "not_called", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": null, "endpoints": null, "results": [], "intermediateResult_attributes": {}, "viewSwapCount": 1, "submitCalls": 0, "error": {"code": "FORBIDDEN", "message": "权限不足"}},
+  "basis": "REQ-AUTH-01/ADR-V3-05 + §2.2 第 4 条②: 已获准 1 次视角转换后拦截把 view.local 设为未授权甲地的非法二次交换，在模型调用前终止；timeRange/endpoints 清空为 null 不泄露属性；已批准的唯一转换物理流向保持甲→乙且不扩权（复核旧版端点视角失败断言）"
 }
 ```
 
@@ -221,8 +258,8 @@ viewSwapCount == 1                                     # 仅批准的一次视�
   "expected_source": "confirmed_rule",
   "actual_binding": "BINDING-ALL",
   "input": {"sessionId": "s-v3-07", "statusCode": 100, "userInput": "前天甲地到乙地的流出流量", "auth": {"province": "ALL", "city": "ALL"}, "binding_endpoints": ["丙地"], "query_approved": false, "endpoint_types": {"甲地": "城域网", "乙地": "IDC"}},
-  "expected": {"statusCode": 403, "resultType": "rejected", "modelStatus": "not_called", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": {"value": "前天", "missing": false}, "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}, "results": [], "intermediateResult_attributes": {}, "viewSwapCount": 0, "submitCalls": 0, "error": {"code": "FORBIDDEN", "message": "权限不足"}},
-  "basis": "REQ-AUTH-01/DEC-03: 无任一端权限或查询未获准直接拒绝，不执行视角转换、不返回候选，模型/规则/换端/下游调用数为 0"
+  "expected": {"statusCode": 403, "resultType": "rejected", "modelStatus": "not_called", "modelError": null, "degraded": false, "candidateOnly": false, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": null, "endpoints": null, "results": [], "intermediateResult_attributes": {}, "viewSwapCount": 0, "submitCalls": 0, "error": {"code": "FORBIDDEN", "message": "权限不足"}},
+  "basis": "REQ-AUTH-01/DEC-03 + §2.2 第 4 条①: 无任一端权限或查询未获准直接前置拒绝，不执行属性抽取/视角转换、不返回候选，timeRange/endpoints 清空为 null，模型/规则/视角/下游调用数为 0"
 }
 ```
 
@@ -232,7 +269,7 @@ viewSwapCount == 1                                     # 仅批准的一次视�
 {
   "case_id": "V3-08",
   "category": "degraded_candidate_with_perspective",
-  "expected_source": "confirmed_rule",
+  "expected_source": "confirmed_rule + p2_pending + stub_contract",
   "actual_binding": "BINDING-ALL",
   "input": {"sessionId": "s-v3-08", "statusCode": 100, "userInput": "前天甲地到乙地的流出流量", "auth": {"province": "ALL", "city": "ALL"}, "binding_endpoints": ["乙地"], "query_approved": true, "endpoint_types": {"甲地": "城域网", "乙地": "IDC"}, "injected_model_event": 401, "injected_scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}},
   "expected": {"statusCode": 203, "resultType": "degraded_candidate", "modelStatus": "failed", "modelError": "auth_failed", "degraded": true, "candidateOnly": true, "clarification": {"needed": false, "question": null, "missingSlots": [], "preservedSlots": {}}, "timeRange": {"value": "前天", "missing": false}, "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"}, "results": [{"standardQuestion": "查询前天乙地从甲地流入的流量", "physicalFlow": {"from": "甲地", "to": "乙地"}, "view": {"local": "乙地", "remote": "甲地", "direction": "inflow", "localType": "IDC", "remoteType": "城域网"}, "scenario": {"level1": "流量流向分析", "level2": "地域流量分析", "level3": "地市"}, "attributes": {"时间": "前天", "本端": "乙地", "对端": "甲地", "流向": "流入", "数据类型": "流量"}}], "intermediateResult_attributes": {"时间": "前天", "本端": "乙地", "对端": "甲地", "流向": "流入", "数据类型": "流量"}, "viewSwapCount": 1, "submitCalls": 0, "error": null},
@@ -253,9 +290,9 @@ Story 与 AC 严格 1:1 双向映射，无悬空编号：
 | AC / Story | 归属 | 输入及通过标准 | 不通过判据 |
 |---|---|---|---|
 | `AC-1` / `Story-1` | V3 | `V3-01`、`V3-02`、`V3-04`：按 `BINDING-ALL` 抽取 `timeRange` 与 `endpoints`；缺时间仅追问 `timeRange` 并在 `preservedSlots` 保留两端与方向；`merge_slots` 补答“昨天”后不丢参、不重复追问；明确单向仅一项结果 | 默认填时间、补问丢端点或方向反转、重复追问、单向被扩成双向、跳过算法 |
-| `AC-2` / `Story-2` | V3 | `V3-03`、`V3-04`：`bidirectional` 返回流出/流入两项 `results[]` 且同序 `questions`，不合并求和；明确方向仅一项；两层响应按 `BINDING-ALL` 一致，旧端列表协商按 `P3` | 双向合计、遗漏任一方向、单向扩为双向、静默截断或两层不一致 |
-| `AC-3` / `Story-3` | V3 | `V3-05`、`V3-06`、`V3-07`：仅乙地权限且获准时 `view.local=乙地`、`view.direction=inflow`、`localType/remoteType` 同步交换，`physicalFlow` 仍甲→乙、`binding.endpoints` 不变；非法二次交换与无任一端权限均 `403 rejected`，`viewSwapCount` 与零调用可断言；对应旧版失败断言复核 | 物理流向反转、端点类型未随视角移动、换端放行或扩权、拒绝时泄露候选、视角转换先于鉴权 |
-| `AC-4` / `Story-4` | V3 | `V3-08` 及全部 8 例公共断言：401 降级候选仍保持视角不变量、`degraded/candidateOnly=true`、`submitCalls=0`；响应、页面与日志白名单仅含 `requestId`、`statusCode`、`resultType`、`modelStatus`、`modelError`、`elapsedMs`、`errorCode`；两层同 `requestId` 深比较且会话隔离 | 203 掩盖 401、降级自动提交、泄露密钥/原文/堆栈/私有路径、跨会话串扰 |
+| `AC-2` / `Story-2` | V3 | `V3-03`、`V3-04`：`bidirectional` 返回流出/流入两项 `results[]` 且同序 `questions`，不合并求和；明确方向仅一项；`/task/process` 携带 `X-ChatBI-Results: list` 时两层按 `BINDING-ALL` 一致；缺该头返回 400 `MULTI_RESULT_UNSUPPORTED`（`P3`）单列为编排层兼容断言 | 双向合计、遗漏任一方向、单向扩为双向、静默截断、两层不一致或缺头未显式报错 |
+| `AC-3` / `Story-3` | V3 | `V3-05`、`V3-06`、`V3-07` 与反例 `NEG-AUTH-01`：仅乙地权限且获准时 `view.local=乙地`、`view.direction=inflow`、`localType/remoteType` 同步交换，`physicalFlow` 仍甲→乙、`binding.endpoints` 不变；`V3-07`/`NEG-AUTH-01` 前置拒绝（`viewSwapCount=0`、模型/规则/视角/下游全 0），`V3-06` 获准一次转换后拦截非法二次交换（`viewSwapCount=1`、`modelStatus="not_called"`、模型/下游调用 0，编排原样透传）；三类 403 均清空 `timeRange`/`endpoints` 与 `results=[]`；对应旧版失败断言复核 | 物理流向反转、端点类型未随视角移动、换端放行或扩权、拒绝时泄露属性或候选、视角转换先于鉴权、两类拒绝计数混淆 |
+| `AC-4` / `Story-4` | V3 | `V3-08` 及全部 8 例公共断言：逐例核对 §4.0 受控 `expected_source` 标签是否与 §2.5 待决口径一致；401 降级候选仍保持视角不变量、`degraded/candidateOnly=true`、`submitCalls=0`；响应、页面与日志白名单仅含 `requestId`、`statusCode`、`resultType`、`modelStatus`、`modelError`、`elapsedMs`、`errorCode`；两层同 `requestId` 深比较且会话隔离 | 待决口径被写成已确认、203 掩盖 401、降级自动提交、泄露密钥/原文/堆栈/私有路径、跨会话串扰 |
 
 ### 测试用例与分层映射（Gate 1 后授权）
 
@@ -270,10 +307,10 @@ Story 与 AC 严格 1:1 双向映射，无悬空编号：
 
 ## 五维 Verification Plan
 
-1. **Surface**：核对 `POST /task/process`、`POST /algorithm/analyze`、`GET /task/health` 的路由与蛇形/驼峰等价键；两响应除动态 `requestId` 外按 `BINDING-ALL` 14 键逐字段深比较；`AC-1`–`AC-4` 与 `03-stories.md` 的 `Story-1`–`Story-4` 严格 1:1 映射，无悬空引用。
-2. **Run**：自动化仅替换模型传输与场景/端点类型桩，按 §4 的 8 条夹具逐条断言；执行 `uv run --frozen python -m pytest -q tests/test_chatbi_attr*.py tests/test_chatbi_auth_view.py`，再执行 `npm run verify`（`typecheck`、`lint`、`build`、`test` 全量）；阻断外网、不读取真实模型密钥。
+1. **Surface**：核对 `POST /task/process`、`POST /algorithm/analyze`、`GET /task/health` 的路由与蛇形/驼峰等价键；`V3-03` 两层比较请求携带 `X-ChatBI-Results: list`，缺头 400 单列编排层兼容断言；两响应除动态 `requestId` 外按 `BINDING-ALL` 14 键逐字段深比较；`AC-1`–`AC-4` 与 `03-stories.md` 的 `Story-1`–`Story-4` 严格 1:1 映射，无悬空引用；逐例 `expected_source` 受控标签与 §2.5 对齐。
+2. **Run**：自动化仅替换模型传输与场景/端点类型桩，按 §4 的 8 条夹具与 `NEG-AUTH-01` 反例逐条断言；区分前置拒绝与获准视角转换后拦截两类 403；执行 `uv run --frozen python -m pytest -q tests/test_chatbi_attr*.py tests/test_chatbi_auth_view.py`，再执行 `npm run verify`（`typecheck`、`lint`、`build`、`test` 全量）；阻断外网、不读取真实模型密钥。
 3. **Drive**：回环地址启动三服务，用 Streamlit AppTest 提交 8 条合成用例，核对缺时间追问、双向列表、单端视角文案、降级只读无提交入口与权限拒绝；真实模型与 41 条真实样本由 SHIY-5 另行处理，模拟证据不替代真实验收。
-4. **Observe**：拦截出站与下游桩调用并计数（前置拒绝零调用、降级零提交、视角转换仅批准的一次生效）；捕获日志并应用白名单，向异常注入哨兵密钥、样本原文与本机私有路径，扫描响应、页面结果区与日志。
+4. **Observe**：拦截出站与下游桩调用并计数（前置拒绝零调用、非法二次交换拦截在模型调用前、降级零提交、视角转换仅批准的一次生效）；断言 403/400/500 响应中 `timeRange`/`endpoints` 为 `null` 且 `intermediateResult.attributes={}`；捕获日志并应用白名单，向异常注入哨兵密钥、样本原文与本机私有路径，扫描响应、页面结果区与日志。
 5. **Isolate**：每例重建主体表、端点类型表、会话与调用计数；V1/V2 归档与既有测试一字不改，V3 适配器未注入时 V1/V2 快照逐字段不变；测试不硬编码 `specs/features/...` 路径；`.loopx/`、`.local-tools/` 与 `.local/` 保持本地忽略，不提交公开仓库。
 
 ### SPEC 阶段已核验项（非业务 AC 执行）

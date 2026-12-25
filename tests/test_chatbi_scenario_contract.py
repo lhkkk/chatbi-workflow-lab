@@ -16,7 +16,7 @@ from workflow_lab.chatbi_scenario import (
     parse_directives,
 )
 
-CONTRACT = Path("specs/features/v2-scenario/04-contract.md")
+CONTRACT = Path("specs/archive/v2-scenario/04-contract.md")
 BLOCKS = [
     json.loads(block)
     for block in re.findall(

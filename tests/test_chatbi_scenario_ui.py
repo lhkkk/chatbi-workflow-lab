@@ -19,7 +19,7 @@ from workflow_lab.chatbi_scenario import (
     parse_directives,
 )
 
-CONTRACT = Path("specs/features/v2-scenario/04-contract.md")
+CONTRACT = Path("specs/archive/v2-scenario/04-contract.md")
 CASES = {
     item["case_id"]: item
     for item in (

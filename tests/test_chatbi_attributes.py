@@ -1,0 +1,108 @@
+"""V3 core attribute extraction and permission-perspective unit tests.
+
+Fixtures are discovered dynamically so archiving the capsule from
+specs/features/ to specs/archive/ never breaks the tests.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from workflow_lab.chatbi_attributes import apply_perspective, extract, merge_slots
+
+Data = dict[str, Any]
+CORE_KEYS = (
+    "statusCode",
+    "resultType",
+    "modelStatus",
+    "timeRange",
+    "endpoints",
+    "results",
+    "intermediateResult_attributes",
+    "viewSwapCount",
+    "error",
+)
+
+
+def _contract_fixtures() -> dict[str, Data]:
+    """Discover the active or archived V3 contract without a hardcoded path."""
+    matches = sorted(Path("specs").glob("*/v3-attr-auth/04-contract.md"))
+    assert matches, "v3-attr-auth 04-contract.md not found"
+    text = matches[-1].read_text(encoding="utf-8")
+    blocks = [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", text, re.S)]
+    return {item["case_id"]: item for item in blocks if "case_id" in item}
+
+
+FIXTURES = _contract_fixtures()
+
+
+def _run(case: Data) -> Data:
+    control = case["input"]
+    text = control["userInput"]
+    extracted = extract(text)
+    return apply_perspective(
+        extracted,
+        text,
+        binding_endpoints=tuple(control["binding_endpoints"]),
+        query_approved=bool(control.get("query_approved", False)),
+        endpoint_types=control.get("endpoint_types"),
+        injected_endpoint_swap=control.get("injected_endpoint_swap"),
+        scenario=control.get("injected_scenario"),
+        model_event=control.get("injected_model_event"),
+    )
+
+
+@pytest.mark.parametrize("case_id", [f"V3-0{i}" for i in range(1, 9)])
+def test_contract_fixtures_core_fields(case_id: str) -> None:
+    case = FIXTURES[case_id]
+    actual = _run(case)
+    expected = case["expected"]
+    for key in CORE_KEYS:
+        assert actual[key] == expected[key], (case_id, key)
+    if case_id == "V3-02":
+        assert actual["clarification"] == expected["clarification"]
+        merged = merge_slots(actual["clarification"]["preservedSlots"], "昨天")
+        assert merged["timeRange"] == {"value": "昨天", "missing": False}
+        assert merged["endpoints"] == actual["endpoints"]
+
+
+def test_neg_auth_01_single_endpoint_not_approved() -> None:
+    text = "前天甲地到乙地的流出流量"
+    actual = apply_perspective(
+        extract(text), text, binding_endpoints=("乙地",)
+    )
+    assert actual["statusCode"] == 403
+    assert actual["resultType"] == "rejected"
+    assert actual["modelStatus"] == "not_called"
+    assert actual["viewSwapCount"] == 0
+    assert actual["timeRange"] is None and actual["endpoints"] is None
+    assert actual["results"] == [] and actual["intermediateResult_attributes"] == {}
+
+
+def test_perspective_invariant_physical_flow_and_scope_unchanged() -> None:
+    for case_id in ("V3-05", "V3-08"):
+        case = FIXTURES[case_id]
+        actual = _run(case)
+        expected = case["expected"]
+        assert actual["results"][0]["physicalFlow"] == {"from": "甲地", "to": "乙地"}
+        assert actual["results"][0]["physicalFlow"] == expected["results"][0]["physicalFlow"]
+        assert actual["viewSwapCount"] == 1
+        assert case["input"]["binding_endpoints"] == ["乙地"]
+
+
+def test_bidirectional_split_not_summed() -> None:
+    actual = _run(FIXTURES["V3-03"])
+    assert len(actual["results"]) == 2
+    assert [r["physicalFlow"] for r in actual["results"]] == [
+        {"from": "甲地", "to": "乙地"},
+        {"from": "乙地", "to": "甲地"},
+    ]
+    assert [r["view"]["direction"] for r in actual["results"]] == [
+        "outflow",
+        "inflow",
+    ]

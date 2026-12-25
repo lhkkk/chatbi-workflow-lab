@@ -57,18 +57,63 @@ def _run(case: Data) -> Data:
     )
 
 
+# 真实业务变更演练（负责人 2026-12-25T07:18:13Z 授权）：
+# 缺时间不再追问，默认补齐“昨天”并标注 time_source="default_yesterday"；其余缺参仍追问。
+# 冻结契约 04-contract.md 不改写；变更预期在此显式覆盖并由 05-evidence.md 记录待再冻结。
+CHANGE_OVERRIDES: dict[str, Data] = {
+    "V3-02": {
+        "statusCode": 203,
+        "resultType": "normal",
+        "modelStatus": "succeeded",
+        "timeRange": {"value": "昨天", "missing": False, "time_source": "default_yesterday"},
+        "time_source": "default_yesterday",
+        "endpoints": {"sourceEndpoint": "甲地", "targetEndpoint": "乙地", "direction": "outbound"},
+        "results": [
+            {
+                "standardQuestion": "查询昨天从甲地流向乙地的流出流量",
+                "physicalFlow": {"from": "甲地", "to": "乙地"},
+                "view": {
+                    "local": "甲地",
+                    "remote": "乙地",
+                    "direction": "outflow",
+                    "localType": None,
+                    "remoteType": None,
+                },
+                "scenario": {"level1": None, "level2": None, "level3": None},
+                "attributes": {
+                    "时间": "昨天",
+                    "本端": "甲地",
+                    "对端": "乙地",
+                    "流向": "流出",
+                    "数据类型": "流量",
+                },
+            }
+        ],
+        "intermediateResult_attributes": {
+            "时间": "昨天",
+            "本端": "甲地",
+            "对端": "乙地",
+            "流向": "流出",
+            "数据类型": "流量",
+        },
+        "viewSwapCount": 0,
+        "error": None,
+    }
+}
+
+
 @pytest.mark.parametrize("case_id", [f"V3-0{i}" for i in range(1, 9)])
 def test_contract_fixtures_core_fields(case_id: str) -> None:
     case = FIXTURES[case_id]
     actual = _run(case)
-    expected = case["expected"]
+    expected = CHANGE_OVERRIDES.get(case_id, case["expected"])
     for key in CORE_KEYS:
         assert actual[key] == expected[key], (case_id, key)
-    if case_id == "V3-02":
-        assert actual["clarification"] == expected["clarification"]
-        merged = merge_slots(actual["clarification"]["preservedSlots"], "昨天")
-        assert merged["timeRange"] == {"value": "昨天", "missing": False}
-        assert merged["endpoints"] == actual["endpoints"]
+    if case_id in CHANGE_OVERRIDES:
+        assert actual["time_source"] == "default_yesterday"
+        assert actual.get("clarification", {}).get("needed") is not True
+    elif case_id == "V3-01":
+        assert actual["time_source"] == "explicit"
 
 
 def test_neg_auth_01_single_endpoint_not_approved() -> None:
@@ -106,3 +151,52 @@ def test_bidirectional_split_not_summed() -> None:
         "outflow",
         "inflow",
     ]
+
+
+def test_change_default_yesterday_keeps_single_endpoint_invariant() -> None:
+    text = "甲地到乙地的流出流量"
+    actual = apply_perspective(
+        extract(text),
+        text,
+        binding_endpoints=("乙地",),
+        query_approved=True,
+        endpoint_types={"甲地": "城域网", "乙地": "IDC"},
+    )
+    assert actual["statusCode"] == 203
+    assert actual["resultType"] == "normal"
+    assert actual["time_source"] == "default_yesterday"
+    assert actual["viewSwapCount"] == 1
+    assert actual["results"][0]["standardQuestion"] == "查询昨天乙地从甲地流入的流量"
+    assert actual["results"][0]["physicalFlow"] == {"from": "甲地", "to": "乙地"}
+    assert actual["results"][0]["view"] == {
+        "local": "乙地",
+        "remote": "甲地",
+        "direction": "inflow",
+        "localType": "IDC",
+        "remoteType": "城域网",
+    }
+
+
+def test_change_other_missing_params_still_ask() -> None:
+    text = "前天流量"
+    actual = apply_perspective(extract(text), text, binding_endpoints=("甲地", "乙地"))
+    assert actual["statusCode"] == 202
+    assert actual["resultType"] == "clarification"
+    assert actual["clarification"]["needed"] is True
+    assert actual["clarification"]["missingSlots"] == ["endpoints"]
+    assert actual["timeRange"] == {"value": "前天", "missing": False, "time_source": "explicit"}
+    assert actual["results"] == []
+    assert actual["viewSwapCount"] == 0
+
+
+def test_merge_slots_still_available_for_explicit_time_protocols() -> None:
+    merged = merge_slots(
+        {
+            "sourceEndpoint": "甲地",
+            "targetEndpoint": "乙地",
+            "direction": "outbound",
+        },
+        "昨天",
+    )
+    assert merged["timeRange"] == {"value": "昨天", "missing": False}
+    assert merged["questions"] == ["查询昨天从甲地流向乙地的流出流量"]

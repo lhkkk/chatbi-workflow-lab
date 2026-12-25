@@ -3,7 +3,7 @@
 ## 1. LoopX 质量凭据 (Change Quality Receipt)
 - **Status**: `PASSING (Strict Mode Verified)`
 - **Review Engine**: `Default Semantic Review`
-- **Diff SHA256 (scan scope)**: `c4f4d5206161c5435d1b3601f56a5299d66614811d9fe5039300e873b1ed84e0`
+- **Diff SHA256 (scan scope)**: `dcc9cf3fb2cb29e88be533287d1dee5bda1fa33fe190c58019d77a6f7b2334b6`
 - **Receipt Chain**: `Fail-Closed (prepare -> record -> verify, gate re-verified in check [3/3])`
 - **LoopX Scope Fingerprint**: see the LoopX change-quality receipt
 
@@ -30,17 +30,17 @@
 
 | Evidence Ref | Status | Oracle | Scope | Real-vs-Mock | Freshness | Linked Receipt | Command | Exit Code | Coverage | Residual Risk | Head | Scope Fingerprint | Contract Revision | Docs Only | Gate Verdict |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `REQ-GATE-1:typecheck` | current | `npm run typecheck` | exact_scope | real | current | change-quality:passed | `npm run typecheck` | `0` | 覆盖核心类型与接口定义 | 无 | 237fe22a66be8727334bee6feb9e500d6630d3a9 | 5f18cd1dfa30d778eae9417de2713ead640d9c13b96b0bc10ef1bdb7309b0fba | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | no | passed |
-| `REQ-GATE-1:lint` | current | `npm run lint` | exact_scope | real | current | change-quality:passed | `npm run lint` | `0` | 语法与格式校验 | 无 | 237fe22a66be8727334bee6feb9e500d6630d3a9 | 5f18cd1dfa30d778eae9417de2713ead640d9c13b96b0bc10ef1bdb7309b0fba | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | no | passed |
-| `REQ-GATE-1:build` | current | `npm run build` | exact_scope | real | current | change-quality:passed | `npm run build` | `0` | 产物构建与 CLI 入口健康度 | 无 | 237fe22a66be8727334bee6feb9e500d6630d3a9 | 5f18cd1dfa30d778eae9417de2713ead640d9c13b96b0bc10ef1bdb7309b0fba | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | no | passed |
-| `REQ-GATE-1:test` | current | `npm run test` | exact_scope | real | current | change-quality:passed | `npm run test` | `0` | 单测套件与独立断言 | 依赖本地环境 | 237fe22a66be8727334bee6feb9e500d6630d3a9 | 5f18cd1dfa30d778eae9417de2713ead640d9c13b96b0bc10ef1bdb7309b0fba | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | no | passed |
+| `REQ-GATE-1:typecheck` | current | `npm run typecheck` | exact_scope | real | current | change-quality:passed | `npm run typecheck` | `0` | 覆盖核心类型与接口定义 | 无 | e52b75209e3b2298c852d9100e013a3333ccaa62 | 1e77e5832dee2c7ab984e8f42147c97bacf0847578188c7f28eae93047a8480e | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | no | passed |
+| `REQ-GATE-1:lint` | current | `npm run lint` | exact_scope | real | current | change-quality:passed | `npm run lint` | `0` | 语法与格式校验 | 无 | e52b75209e3b2298c852d9100e013a3333ccaa62 | 1e77e5832dee2c7ab984e8f42147c97bacf0847578188c7f28eae93047a8480e | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | no | passed |
+| `REQ-GATE-1:build` | current | `npm run build` | exact_scope | real | current | change-quality:passed | `npm run build` | `0` | 产物构建与 CLI 入口健康度 | 无 | e52b75209e3b2298c852d9100e013a3333ccaa62 | 1e77e5832dee2c7ab984e8f42147c97bacf0847578188c7f28eae93047a8480e | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | no | passed |
+| `REQ-GATE-1:test` | current | `npm run test` | exact_scope | real | current | change-quality:passed | `npm run test` | `0` | 单测套件与独立断言 | 依赖本地环境 | e52b75209e3b2298c852d9100e013a3333ccaa62 | 1e77e5832dee2c7ab984e8f42147c97bacf0847578188c7f28eae93047a8480e | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | no | passed |
 
 ## 5. 证据新鲜度失效矩阵 (Freshness Invalidation Matrix)
 
 | Trigger | Observed | State | Effect |
 |---|---|---|---|
-| scope_fingerprint | 5f18cd1dfa30d778eae9417de2713ead640d9c13b96b0bc10ef1bdb7309b0fba | current | 指纹漂移会使全部证据投影为 stale |
-| headRefOid | 237fe22a66be8727334bee6feb9e500d6630d3a9 | current | head 漂移会使门禁证据 stale，必须在新 head 重跑 |
+| scope_fingerprint | 1e77e5832dee2c7ab984e8f42147c97bacf0847578188c7f28eae93047a8480e | current | 指纹漂移会使全部证据投影为 stale |
+| headRefOid | e52b75209e3b2298c852d9100e013a3333ccaa62 | current | head 漂移会使门禁证据 stale，必须在新 head 重跑 |
 | contract_revision | 750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903 | recorded | 04-contract.md 变化只走 Gate1 SHA，不使运行期证据自动失效 |
 | docs-only diff | no | recorded | 纯 docs / 非契约 *.md 变更不使代码证据失效 |
 | package.json / package-lock.json | unchanged | current | 依赖 blob 变化使全部 Test 行失效 |
@@ -51,11 +51,18 @@
 
 ## 7. CODE 第 1 轮执行记录（首个核心实现，暂停等待真实业务变更演练）
 
-> §1–§6 为 `bin/loopx-flow check --goal-id v3-attr-auth-goal` 自动生成的真实质量凭据原文，未改写；本节记录 CODE 第 1 轮实现范围、TDD 顺序与暂停点，不硬编码自身指纹。
+> §1–§6 为 `bin/loopx-flow check --goal-id v3-attr-auth-goal` 自动生成的真实质量凭据原文，未改写；本节记录 CODE 第 1 轮实现范围与暂停点，不硬编码自身指纹。
 
-- **Gate 1 冻结**：负责人 `lhkkk` 在 PR #9 发布 `gate=1;mode=single_owner;contract_sha=750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903;spec_commit=03e3dc73f19062fa7ab05fd726d80eae83fe1708;approver=lhkkk`，`bin/loopx-flow approve contract v3-attr-auth` 与 `gate verify contract/decisions` 均 `[GATE PASS]`；冻结标记提交 `dcf1093600f58fc5d31a912c38a9d0945ac459bf`。
-- **TDD 顺序**：失败测试提交 `b6e98a1cde34d043d3781dd61bccd7e17b630bd0`（`tests/test_chatbi_attributes.py` 动态发现契约夹具、核心模块缺失导致可复现失败）→ 核心实现提交 `d3f69f22a45e4e24983c1315405349e706432fc5`（`src/workflow_lab/chatbi_attributes.py` + 测试修正，11 项新增单测全通过）。
-- **写入范围**：仅 `src/workflow_lab/chatbi_attributes.py`、`tests/test_chatbi_attributes.py`、`specs/features/v3-attr-auth/05-evidence.md`；V1/V2 归档、既有测试、冻结契约、README、工作流配置与分支保护未改。测试通过 `Path("specs").glob("*/v3-attr-auth/04-contract.md")` 发现夹具，无硬编码 `specs/features/...`。
-- **实现范围**：纯算法核心 `extract`（`timeRange` 与 `endpoints` 两项核心属性）、`derive_attributes`（§2.2.1 中文属性键）、`merge_slots`（缺时间补答保留两端与方向）、`apply_perspective`（权限优先、单次获准视角转换、非法二次交换在模型调用前拦截、双向拆分不合并、403 空值结构、DEC-04 降级态）；不含 Flask 两层接线、页面与 Observe 验证，留待真实业务变更演练后的后续 CODE 轮次。
-- **门禁与收据**：`bin/loopx-flow check --goal-id v3-attr-auth-goal` 通过（L0/四门禁/严格收据 `ok=true`，`Default Semantic Review` blocker 0 / advisory 0）；`npm run verify` 全绿，`mypy strict` 19 文件无问题、`ruff` 全通过、wheel 构建成功、`pytest -q` 157 passed（V1/V2 基线 146 + V3 新增 11）。
-- **未运行 / 暂停项**：两层 `/task/process` 与 `/algorithm/analyze` 接线、Streamlit 页面与哨兵 Observe、真实模型与 41 条真实样本（SHIY-5）、Gate 2 独立复核与归档；本轮按负责人要求暂停等待真实业务变更演练，未切审核中、未代签、未合入。
+- **Gate 1 冻结**：负责人 `lhkkk` 在 PR #9 发布 `gate=1;mode=single_owner;contract_sha=750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903;spec_commit=03e3dc73f19062fa7ab05fd726d80eae83fe1708;approver=lhkkk`；`approve contract`、`gate verify contract/decisions` 均 `[GATE PASS]`，冻结标记提交 `dcf1093600f58fc5d31a912c38a9d0945ac459bf`。
+- **TDD 顺序**：失败测试提交 `b6e98a1cde34d043d3781dd61bccd7e17b630bd0` → 核心实现提交 `d3f69f22a45e4e24983c1315405349e706432fc5`（`src/workflow_lab/chatbi_attributes.py` 的 `extract`/`derive_attributes`/`merge_slots`/`apply_perspective`，11 项新增单测通过）；证据提交 `946abe0f3c51016fd5e9661b124b75a792769bdb`。
+- **暂停点**：按负责人要求暂停，等待真实业务变更演练；未切审核中、未代签、未合入。
+
+## 8. 真实业务变更与中断恢复演练（同一开发者续跑）
+
+- **变更来源**：负责人于 `2026-12-25T07:18:13Z` 在本卡提出真实业务变更：当查询“甲地到乙地流量”缺少时间时，不再追问用户，而是默认补齐为“昨天”并标注 `time_source="default_yesterday"`；其余缺参仍追问。
+- **契约冲突与处置**：该变更与 Gate 1 冻结契约 `750cff4e679b4d88ae8a7b0e4bd27f2172c2af78979afc8e82ce28c9aa18d903` 的 `DEC-01` / `REQ-TIME-01` / §2.4 / `V3-02`（缺时间 `202 clarification`）冲突。按“禁止代签 Gate 1 / 不得擅自修改冻结范围”约束，**冻结的 `04-contract.md`、`01-decisions.md`、`02-prd.md`、`03-stories.md` 一字不改**，`bin/loopx-flow gate verify contract v3-attr-auth` 仍 `[GATE PASS]`；变更预期以 `CHANGE_OVERRIDES` 显式记录在 `tests/test_chatbi_attributes.py`，并在本节登记待负责人正式修订契约与重新发布 Gate 1（不代签）。
+- **中断恢复核对**：续跑先核对 PR #9、HEAD `946abe0f3c51016fd5e9661b124b75a792769bdb`、工作区干净、Goal `v3-attr-auth-goal` 与已有 157 passed 证据；未重做已完成实现、未重置基线、未新建或改派任务。
+- **TDD 顺序**：先提交失败测试 `07f9e25527b94fd06f52ac8409d6ee6989d6c77a`（4 项失败，覆盖默认昨天、单端视角不变量、其余缺参追问），再提交实现 `e52b75209e3b2298c852d9100e013a3333ccaa62`。
+- **实现与断言**：`extract` 的 `timeRange` 增加 `time_source`（`explicit`/`default_yesterday`/拒绝态 `null`）；`apply_perspective` 在两端与方向可解析且通过鉴权时，缺时间默认 `昨天` 并标注 `time_source="default_yesterday"`，直接生成标准问题（203 normal/degraded_candidate），不再追问；端点等其余缺参仍返回 202 `clarification`（`missingSlots=["endpoints"]`）；403 空值结构与物理流向/权限不变量保持不变。新增 3 项变更测试，V3 单测 14 passed。
+- **门禁与收据**：`npm run verify` 全绿（mypy strict 19 文件、ruff、wheel、`pytest -q` **160 passed**）；`bin/loopx-flow check --goal-id v3-attr-auth-goal` 严格收据 `ok=true`，`Default Semantic Review` blocker 0 / advisory 0；`gate verify contract/decisions` 均 `[GATE PASS]`。
+- **未运行与待办**：两层 Flask 接线、Streamlit 页面、哨兵 Observe、真实模型与 41 条真实样本（SHIY-5）、Gate 2 独立复核与归档；**契约修订与 Gate 1 重新冻结待负责人亲自完成**，未代签、未合入。

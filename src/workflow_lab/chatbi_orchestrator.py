@@ -133,7 +133,7 @@ def orchestrator(
             if http == 401:
                 return (_blank_response(403) if scenario else envelope(403)), 200
             if http != 200:
-                return (_blank_response(500) if scenario else envelope(500, None)), 502
+                return (_blank_response(500, state=None) if scenario else envelope(500, None)), 502
             return (scenario.adapt(binding, body, reply) if scenario else adapt(binding, body, reply)), 200
         except (TimeoutError, OSError, HTTPException):
             return envelope(500, None), 504

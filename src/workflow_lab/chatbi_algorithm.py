@@ -19,6 +19,7 @@ from workflow_lab.chatbi_protocol import (
     service,
     valid_result,
 )
+from workflow_lab.chatbi_scenario import ScenarioEngine, _blank_response
 
 Model = Callable[[str], tuple[int, Data]]
 
@@ -53,7 +54,11 @@ def run_models(text: str, models: Sequence[Model]) -> tuple[Data | None, str | N
 
 
 def algorithm(
-    instance: Binding, table: Sequence[Binding], models: Sequence[Model]
+    instance: Binding,
+    table: Sequence[Binding],
+    models: Sequence[Model],
+    *,
+    scenario: ScenarioEngine | None = None,
 ) -> Flask:
     app = service(__name__)
 
@@ -78,6 +83,12 @@ def algorithm(
         except (ValueError, TypeError):
             return envelope(400), 200
         text = body["userInput"]
+        if scenario is not None:
+            if not scenario.allows(text, g.binding, scenario.directives):
+                return _blank_response(403), 200
+            if not models:
+                return _blank_response(500), 200
+            return scenario.analyze(text, g.binding, models), 200
         if not g.binding.allows(text):
             return envelope(403), 200
         if not models:

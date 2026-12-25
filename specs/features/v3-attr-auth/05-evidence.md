@@ -30,17 +30,17 @@
 
 | Evidence Ref | Status | Oracle | Scope | Real-vs-Mock | Freshness | Linked Receipt | Command | Exit Code | Coverage | Residual Risk | Head | Scope Fingerprint | Contract Revision | Docs Only | Gate Verdict |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| `REQ-GATE-1:typecheck` | current | `npm run typecheck` | exact_scope | real | current | change-quality:passed | `npm run typecheck` | `0` | 覆盖核心类型与接口定义 | 无 | b431e926b9badd38a2a2d1af2ff405aeadb3467f | 403b59de58ec17c77cd44cdeb1256e31e8e45f70cd4b7243e8a99d36c50b400c | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | no | passed |
-| `REQ-GATE-1:lint` | current | `npm run lint` | exact_scope | real | current | change-quality:passed | `npm run lint` | `0` | 语法与格式校验 | 无 | b431e926b9badd38a2a2d1af2ff405aeadb3467f | 403b59de58ec17c77cd44cdeb1256e31e8e45f70cd4b7243e8a99d36c50b400c | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | no | passed |
-| `REQ-GATE-1:build` | current | `npm run build` | exact_scope | real | current | change-quality:passed | `npm run build` | `0` | 产物构建与 CLI 入口健康度 | 无 | b431e926b9badd38a2a2d1af2ff405aeadb3467f | 403b59de58ec17c77cd44cdeb1256e31e8e45f70cd4b7243e8a99d36c50b400c | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | no | passed |
-| `REQ-GATE-1:test` | current | `npm run test` | exact_scope | real | current | change-quality:passed | `npm run test` | `0` | 单测套件与独立断言 | 依赖本地环境 | b431e926b9badd38a2a2d1af2ff405aeadb3467f | 403b59de58ec17c77cd44cdeb1256e31e8e45f70cd4b7243e8a99d36c50b400c | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | no | passed |
+| `REQ-GATE-1:typecheck` | current | `npm run typecheck` | exact_scope | real | current | change-quality:passed | `npm run typecheck` | `0` | 覆盖核心类型与接口定义 | 无 | 818a240d25606a59a88956791778b14c9dad5786 | 832779b209eeb8e17898fdcf00cf4c9bbfb1208699b235f4df2dd71d05bb5294 | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | no | passed |
+| `REQ-GATE-1:lint` | current | `npm run lint` | exact_scope | real | current | change-quality:passed | `npm run lint` | `0` | 语法与格式校验 | 无 | 818a240d25606a59a88956791778b14c9dad5786 | 832779b209eeb8e17898fdcf00cf4c9bbfb1208699b235f4df2dd71d05bb5294 | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | no | passed |
+| `REQ-GATE-1:build` | current | `npm run build` | exact_scope | real | current | change-quality:passed | `npm run build` | `0` | 产物构建与 CLI 入口健康度 | 无 | 818a240d25606a59a88956791778b14c9dad5786 | 832779b209eeb8e17898fdcf00cf4c9bbfb1208699b235f4df2dd71d05bb5294 | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | no | passed |
+| `REQ-GATE-1:test` | current | `npm run test` | exact_scope | real | current | change-quality:passed | `npm run test` | `0` | 单测套件与独立断言 | 依赖本地环境 | 818a240d25606a59a88956791778b14c9dad5786 | 832779b209eeb8e17898fdcf00cf4c9bbfb1208699b235f4df2dd71d05bb5294 | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | no | passed |
 
 ## 5. 证据新鲜度失效矩阵 (Freshness Invalidation Matrix)
 
 | Trigger | Observed | State | Effect |
 |---|---|---|---|
-| scope_fingerprint | 403b59de58ec17c77cd44cdeb1256e31e8e45f70cd4b7243e8a99d36c50b400c | current | 指纹漂移会使全部证据投影为 stale |
-| headRefOid | b431e926b9badd38a2a2d1af2ff405aeadb3467f | current | head 漂移会使门禁证据 stale，必须在新 head 重跑 |
+| scope_fingerprint | 832779b209eeb8e17898fdcf00cf4c9bbfb1208699b235f4df2dd71d05bb5294 | current | 指纹漂移会使全部证据投影为 stale |
+| headRefOid | 818a240d25606a59a88956791778b14c9dad5786 | current | head 漂移会使门禁证据 stale，必须在新 head 重跑 |
 | contract_revision | 29b7ec6fff883d57836d981c574015d801fd7ecee4ff36a7ed2fefbc6dcbf9ed | recorded | 04-contract.md 变化只走 Gate1 SHA，不使运行期证据自动失效 |
 | docs-only diff | no | recorded | 纯 docs / 非契约 *.md 变更不使代码证据失效 |
 | package.json / package-lock.json | unchanged | current | 依赖 blob 变化使全部 Test 行失效 |

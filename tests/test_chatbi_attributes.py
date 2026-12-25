@@ -42,6 +42,16 @@ def _contract_fixtures() -> dict[str, Data]:
 FIXTURES = _contract_fixtures()
 
 
+def _failure(event: int | str | None) -> str | None:
+    if event == 401:
+        return "auth_failed"
+    if event == "TimeoutError":
+        return "timeout"
+    if isinstance(event, int) and 500 <= event < 600:
+        return "upstream_5xx"
+    return None
+
+
 def _run(case: Data) -> Data:
     control = case["input"]
     text = control["userInput"]
@@ -54,7 +64,7 @@ def _run(case: Data) -> Data:
         endpoint_types=control.get("endpoint_types"),
         injected_endpoint_swap=control.get("injected_endpoint_swap"),
         scenario=control.get("injected_scenario"),
-        model_event=control.get("injected_model_event"),
+        failure=_failure(control.get("injected_model_event")),
     )
 
 
@@ -155,3 +165,78 @@ def test_merge_slots_still_available_for_explicit_time_protocols() -> None:
     )
     assert merged["timeRange"] == {"value": "昨天", "missing": False}
     assert merged["questions"] == ["查询昨天从甲地流向乙地的流出流量"]
+
+
+def test_inbound_both_allowed_keeps_canonical_flow_and_inflow_view() -> None:
+    text = "前天甲地从乙地流入的流量"
+    actual = apply_perspective(
+        extract(text), text, binding_endpoints=("甲地", "乙地")
+    )
+    assert actual["statusCode"] == 203
+    assert actual["viewSwapCount"] == 0
+    assert actual["results"][0]["physicalFlow"] == {"from": "乙地", "to": "甲地"}
+    assert actual["results"][0]["view"]["direction"] == "inflow"
+    assert actual["results"][0]["standardQuestion"] == "查询前天甲地从乙地流入的流量"
+
+
+@pytest.mark.parametrize(
+    ("allowed", "direction", "swap_count"),
+    [
+        (("甲地",), "inflow", 0),
+        (("乙地",), "outflow", 1),
+    ],
+)
+def test_inbound_single_endpoint_never_reverses_physical_flow(
+    allowed: tuple[str, ...], direction: str, swap_count: int
+) -> None:
+    text = "前天甲地从乙地流入的流量"
+    actual = apply_perspective(
+        extract(text),
+        text,
+        binding_endpoints=allowed,
+        query_approved=True,
+        endpoint_types={"甲地": "城域网", "乙地": "IDC"},
+    )
+    assert actual["statusCode"] == 203
+    assert actual["viewSwapCount"] == swap_count
+    assert actual["results"][0]["physicalFlow"] == {"from": "乙地", "to": "甲地"}
+    assert actual["results"][0]["view"]["direction"] == direction
+    assert actual["results"][0]["view"]["local"] == allowed[0]
+
+
+def test_outbound_single_endpoint_local_src_has_zero_swaps() -> None:
+    text = "前天甲地到乙地的流出流量"
+    actual = apply_perspective(
+        extract(text),
+        text,
+        binding_endpoints=("甲地",),
+        query_approved=True,
+        endpoint_types={"甲地": "城域网", "乙地": "IDC"},
+    )
+    assert actual["statusCode"] == 203
+    assert actual["viewSwapCount"] == 0
+    assert actual["results"][0]["physicalFlow"] == {"from": "甲地", "to": "乙地"}
+    assert actual["results"][0]["view"] == {
+        "local": "甲地",
+        "remote": "乙地",
+        "direction": "outflow",
+        "localType": "城域网",
+        "remoteType": "IDC",
+    }
+
+
+def test_bidirectional_single_endpoint_p4_keeps_only_inflow_item() -> None:
+    text = "前天甲地和乙地之间的流量"
+    actual = apply_perspective(
+        extract(text),
+        text,
+        binding_endpoints=("乙地",),
+        query_approved=True,
+        endpoint_types={"甲地": "城域网", "乙地": "IDC"},
+    )
+    assert actual["statusCode"] == 203
+    assert len(actual["results"]) == 1
+    assert actual["viewSwapCount"] == 1
+    assert actual["results"][0]["physicalFlow"] == {"from": "甲地", "to": "乙地"}
+    assert actual["results"][0]["view"]["direction"] == "inflow"
+    assert actual["results"][0]["standardQuestion"] == "查询前天乙地从甲地流入的流量"

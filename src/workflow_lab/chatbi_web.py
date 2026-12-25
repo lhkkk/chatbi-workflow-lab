@@ -44,7 +44,15 @@ def render(data: Data) -> None:
             f"场景 · 一级={primary or '未识别'} / 二级={secondary or '未识别'} / "
             f"三级={third or '未识别'} · 三级置信度={display}"
         )
+    if data.get("time_source") == "default_yesterday":
+        st.caption("时间来源 · 缺时间默认补齐昨天（time_source=default_yesterday）")
     for item in data["results"]:
+        if "time_source" in data and "view" in item:
+            view, flow = item["view"], item["physicalFlow"]
+            st.caption(
+                f"视角 · 本端={view['local']} / 对端={view['remote']} / "
+                f"物理流向={flow['from']}→{flow['to']}"
+            )
         attrs = item.get("attributes", {})
         if all(key in attrs for key in ATTR_KEYS):
             st.text(

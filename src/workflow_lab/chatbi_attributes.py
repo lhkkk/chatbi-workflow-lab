@@ -126,34 +126,45 @@ def _view(
     }
 
 
-def _result_item(
+def _canonical_flows(endpoints: Data) -> list[Data]:
+    """Derive canonical physical flows from query intent, never from perspective."""
+    src, tgt = endpoints["sourceEndpoint"], endpoints["targetEndpoint"]
+    direction = endpoints["direction"]
+    if direction == "inbound":
+        return [{"from": tgt, "to": src}]
+    if direction == "bidirectional":
+        return [{"from": src, "to": tgt}, {"from": tgt, "to": src}]
+    return [{"from": src, "to": tgt}]
+
+
+def _item_for_flow(
+    flow: Data,
+    local: str,
+    *,
     time_value: str,
-    endpoints: Data,
-    view: Data,
     text: str,
+    endpoint_types: Mapping[str, str],
     scenario: Mapping[str, Any],
 ) -> Data:
-    direction = view["direction"]
-    flow = (
-        {"from": view["remote"], "to": view["local"]}
-        if direction == "inflow"
-        else {"from": view["local"], "to": view["remote"]}
-    )
+    """Derive a user-visible view from a canonical flow without altering it."""
+    direction = "outflow" if local == flow["from"] else "inflow"
+    remote = flow["to"] if direction == "outflow" else flow["from"]
+    view = _view(local, remote, direction, endpoint_types)
     question = (
-        f"查询{time_value}{view['local']}从{view['remote']}流入的流量"
+        f"查询{time_value}{local}从{remote}流入的流量"
         if direction == "inflow"
-        else f"查询{time_value}从{view['local']}流向{view['remote']}的流出流量"
+        else f"查询{time_value}从{local}流向{remote}的流出流量"
     )
     return {
         "standardQuestion": question,
-        "physicalFlow": flow,
+        "physicalFlow": dict(flow),
         "view": view,
         "scenario": dict(scenario),
         "attributes": derive_attributes(
             text,
             time_value=time_value,
-            local=view["local"],
-            remote=view["remote"],
+            local=local,
+            remote=remote,
             flow_label="流入" if direction == "inflow" else "流出",
         ),
     }
@@ -186,13 +197,15 @@ def apply_perspective(
     endpoint_types: Mapping[str, str] | None = None,
     injected_endpoint_swap: Sequence[str] | None = None,
     scenario: Mapping[str, Any] | None = None,
-    model_event: int | str | None = None,
+    failure: str | None = None,
 ) -> Data:
     """Apply permission-first perspective conversion per contract §2.2.
 
     Authorized business change (2026-12-25T07:18:13Z): when time is missing but
     endpoints and direction are available, default to 昨天 with
     time_source="default_yesterday" instead of asking; other missing params still ask.
+    Canonical physicalFlow comes from query intent only; perspective changes never
+    mutate it.
     """
     time_range = dict(extracted["timeRange"])
     endpoints = extracted["endpoints"]
@@ -200,8 +213,8 @@ def apply_perspective(
         return _reject(view_swap_count=0)
     types = dict(endpoint_types or {})
     scene = dict(scenario or {"level1": None, "level2": None, "level3": None})
-    degraded = model_event == 401
-    model_error = "auth_failed" if degraded else None
+    degraded = failure is not None
+    model_error = failure
     result_type = "degraded_candidate" if degraded else "normal"
     model_status = "failed" if degraded else "succeeded"
 
@@ -248,20 +261,25 @@ def apply_perspective(
         }
     time_source = str(time_range["time_source"])
     time_value = str(time_range["value"])
+    flows = _canonical_flows(endpoints)
+
     if both_allowed:
-        view = _view(src, tgt, "outflow", types)
         items = [
-            _result_item(time_value, endpoints, view, text, scene),
-        ]
-        if direction == "bidirectional":
-            items.append(
-                _result_item(
-                    time_value, endpoints, _view(src, tgt, "inflow", types), text, scene
-                )
+            _item_for_flow(
+                flow,
+                src,
+                time_value=time_value,
+                text=text,
+                endpoint_types=types,
+                scenario=scene,
             )
-            intermediate = derive_attributes(text, time_value=time_value, local=src, remote=tgt)
-        else:
-            intermediate = dict(items[0]["attributes"])
+            for flow in flows
+        ]
+        intermediate = (
+            derive_attributes(text, time_value=time_value, local=src, remote=tgt)
+            if direction == "bidirectional"
+            else dict(items[0]["attributes"])
+        )
         return {
             "statusCode": 203,
             "resultType": result_type,
@@ -279,12 +297,23 @@ def apply_perspective(
         }
 
     local = tgt if tgt in allowed else src
-    remote = src if local == tgt else tgt
-    view_direction = "inflow" if local == tgt else "outflow"
     if injected_endpoint_swap and injected_endpoint_swap[0] not in allowed:
         return _reject(view_swap_count=1)
-    view = _view(local, remote, view_direction, types)
-    item = _result_item(time_value, endpoints, view, text, scene)
+    if direction == "bidirectional":
+        # P4: keep only the approved direction item flowing into the authorized endpoint.
+        flow = next(f for f in flows if f["to"] == local)
+    else:
+        flow = flows[0]
+        if local not in (flow["from"], flow["to"]):
+            return _reject(view_swap_count=0)
+    item = _item_for_flow(
+        flow,
+        local,
+        time_value=time_value,
+        text=text,
+        endpoint_types=types,
+        scenario=scene,
+    )
     return {
         "statusCode": 203,
         "resultType": result_type,
@@ -297,6 +326,6 @@ def apply_perspective(
         "endpoints": dict(endpoints),
         "results": [item],
         "intermediateResult_attributes": dict(item["attributes"]),
-        "viewSwapCount": 1,
+        "viewSwapCount": 1 if local != src else 0,
         "error": None,
     }

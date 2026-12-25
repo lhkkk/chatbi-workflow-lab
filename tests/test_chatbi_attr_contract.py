@@ -12,12 +12,44 @@ import pytest
 from workflow_lab.chatbi_algorithm import algorithm
 from workflow_lab.chatbi_orchestrator import orchestrator
 from workflow_lab.chatbi_protocol import Binding, Data
-from workflow_lab.chatbi_v3 import V3Engine, parse_v3_directives
+from workflow_lab.chatbi_v3 import V3Directives, V3Engine, parse_v3_directives
 
 SENTINEL = "FAKE_SECRET /synthetic/private/file"
 HEADERS = {"X-ChatBI-Results": "list"}
 INTERNAL = "/algorithm/analyze"
 PATH = "/task/process"
+AUDIT_KEYS = frozenset(
+    {
+        "requestId",
+        "statusCode",
+        "resultType",
+        "modelStatus",
+        "modelError",
+        "elapsedMs",
+        "errorCode",
+    }
+)
+V3_KEYS = frozenset(
+    {"timeRange", "time_source", "endpoints", "viewSwapCount", "submitCalls"}
+)
+
+
+def assert_v3_blank_fields(reply: Data) -> None:
+    assert reply["timeRange"] is None
+    assert reply["time_source"] is None
+    assert reply["endpoints"] is None
+    assert reply["viewSwapCount"] == 0
+    assert reply["submitCalls"] == 0
+    assert reply["results"] == []
+    assert reply["intermediateResult"]["attributes"] == {}
+
+
+def assert_audit_whitelist(caplog: pytest.LogCaptureFixture) -> None:
+    audit = [r for r in caplog.records if r.name == "chatbi"]
+    assert audit
+    for record in audit:
+        assert isinstance(record.msg, dict)
+        assert set(record.msg) == AUDIT_KEYS
 
 
 def _contract_blocks() -> list[Data]:
@@ -90,8 +122,12 @@ def test_frozen_fixture_two_layers(
     reply_b = b.get_json()
     rid = reply_b["requestId"]
     assert rid
-    calls, forward_calls = engine.calls, engine.forward_calls
-    engine.calls = engine.forward_calls = 0
+    calls, rule_calls, forward_calls = (
+        engine.calls,
+        engine.rule_calls,
+        engine.forward_calls,
+    )
+    engine.calls = engine.rule_calls = engine.forward_calls = 0
 
     a = algo.post(
         INTERNAL,
@@ -105,15 +141,19 @@ def test_frozen_fixture_two_layers(
     for reply in (reply_a, reply_b):
         assert project(reply, BINDING) == case["expected"], case["case_id"]
         assert reply["submitCalls"] == 0
+        assert V3_KEYS <= set(reply)
         assert SENTINEL not in json.dumps(reply, ensure_ascii=False)
 
     out, err = capsys.readouterr()
     assert SENTINEL not in caplog.text + out + err
+    assert_audit_whitelist(caplog)
 
     expected = case["expected"]
     if expected["statusCode"] == 403:
         assert calls == 0
         assert forward_calls == (0 if expected["viewSwapCount"] == 0 else 1)
+        if expected["viewSwapCount"] == 0:
+            assert rule_calls == 0
     else:
         assert calls == 1
         assert forward_calls == 1
@@ -131,6 +171,7 @@ def test_neg_auth_01_single_endpoint_not_approved_two_layers() -> None:
     reply_b = api.post(PATH, json=payload, headers=HEADERS).get_json()
     assert engine.forward_calls == 0
     assert engine.calls == 0
+    assert engine.rule_calls == 0
     reply_a = algo.post(
         INTERNAL,
         json={**payload, "requestId": reply_b["requestId"]},
@@ -168,3 +209,235 @@ def test_session_isolation_across_requests() -> None:
     assert first["sessionId"] == payload["sessionId"]
     assert second["sessionId"] == "s-isolated-other"
     assert first["requestId"] != second["requestId"]
+
+
+@pytest.mark.parametrize(
+    ("allowed", "direction", "swap_count"),
+    [
+        (["甲地", "乙地"], "inflow", 0),
+        (["甲地"], "inflow", 0),
+        (["乙地"], "outflow", 1),
+    ],
+)
+def test_inbound_two_layers_never_reverses_physical_flow(
+    allowed: list[str], direction: str, swap_count: int
+) -> None:
+    case_input = {
+        "sessionId": "s-inbound",
+        "statusCode": 100,
+        "userInput": "前天甲地从乙地流入的流量",
+        "auth": {"province": "ALL", "city": "ALL"},
+        "binding_endpoints": allowed,
+        "query_approved": len(allowed) == 1,
+        "endpoint_types": {"甲地": "城域网", "乙地": "IDC"},
+    }
+    (algo, api), _engine, payload = build_layers(case_input)
+    reply_b = api.post(PATH, json=payload, headers=HEADERS).get_json()
+    reply_a = algo.post(
+        INTERNAL,
+        json={**payload, "requestId": reply_b["requestId"]},
+        headers={"Authorization": "Bearer synthetic"},
+    ).get_json()
+    for reply in (reply_a, reply_b):
+        assert reply["statusCode"] == 203
+        assert reply["viewSwapCount"] == swap_count
+        assert reply["results"][0]["physicalFlow"] == {"from": "乙地", "to": "甲地"}
+        assert reply["results"][0]["view"]["direction"] == direction
+        assert reply["results"][0]["view"]["local"] in allowed
+
+
+def test_outbound_single_endpoint_local_src_two_layers_zero_swaps() -> None:
+    case_input = {
+        "sessionId": "s-outbound-local",
+        "statusCode": 100,
+        "userInput": "前天甲地到乙地的流出流量",
+        "auth": {"province": "ALL", "city": "ALL"},
+        "binding_endpoints": ["甲地"],
+        "query_approved": True,
+        "endpoint_types": {"甲地": "城域网", "乙地": "IDC"},
+    }
+    (algo, api), _engine, payload = build_layers(case_input)
+    reply_b = api.post(PATH, json=payload, headers=HEADERS).get_json()
+    reply_a = algo.post(
+        INTERNAL,
+        json={**payload, "requestId": reply_b["requestId"]},
+        headers={"Authorization": "Bearer synthetic"},
+    ).get_json()
+    for reply in (reply_a, reply_b):
+        assert reply["viewSwapCount"] == 0
+        assert reply["results"][0]["physicalFlow"] == {"from": "甲地", "to": "乙地"}
+        assert reply["results"][0]["view"]["direction"] == "outflow"
+
+
+def test_bidirectional_single_endpoint_p4_two_layers() -> None:
+    case_input = {
+        "sessionId": "s-p4",
+        "statusCode": 100,
+        "userInput": "前天甲地和乙地之间的流量",
+        "auth": {"province": "ALL", "city": "ALL"},
+        "binding_endpoints": ["乙地"],
+        "query_approved": True,
+        "endpoint_types": {"甲地": "城域网", "乙地": "IDC"},
+    }
+    (algo, api), _engine, payload = build_layers(case_input)
+    reply_b = api.post(PATH, json=payload, headers=HEADERS).get_json()
+    reply_a = algo.post(
+        INTERNAL,
+        json={**payload, "requestId": reply_b["requestId"]},
+        headers={"Authorization": "Bearer synthetic"},
+    ).get_json()
+    for reply in (reply_a, reply_b):
+        assert reply["statusCode"] == 203
+        assert reply["viewSwapCount"] == 1
+        assert len(reply["results"]) == 1
+        assert reply["results"][0]["physicalFlow"] == {"from": "甲地", "to": "乙地"}
+        assert reply["results"][0]["view"]["direction"] == "inflow"
+
+
+@pytest.mark.parametrize(
+    ("model_event", "model_error"),
+    [(401, "auth_failed"), ("TimeoutError", "timeout"), (503, "upstream_5xx")],
+)
+def test_real_model_failure_drives_degraded(
+    model_event: int | str, model_error: str
+) -> None:
+    case = next(c for c in CASES if c["case_id"] == "V3-01")
+    payload, directives = parse_v3_directives(case["input"])
+    binding = Binding("tester", directives.binding_endpoints, "synthetic")
+    engine = V3Engine(
+        V3Directives(
+            binding_endpoints=directives.binding_endpoints,
+            injected_model_event=model_event,
+        ),
+        sentinel=SENTINEL,
+    )
+    algo = algorithm(binding, [binding], [engine.model], v3=engine).test_client()
+    reply = algo.post(
+        INTERNAL,
+        json=payload,
+        headers={"Authorization": "Bearer synthetic"},
+    ).get_json()
+    assert engine.calls == 1
+    assert reply["statusCode"] == 203
+    assert reply["resultType"] == "degraded_candidate"
+    assert reply["modelStatus"] == "failed"
+    assert reply["modelError"] == model_error
+    assert reply["degraded"] is True
+    assert reply["candidateOnly"] is True
+    assert reply["submitCalls"] == 0
+    assert SENTINEL not in json.dumps(reply, ensure_ascii=False)
+
+
+def test_custom_401_model_stub_without_directive_is_not_swallowed() -> None:
+    case = next(c for c in CASES if c["case_id"] == "V3-01")
+    payload, directives = parse_v3_directives(case["input"])
+    binding = Binding("tester", directives.binding_endpoints, "synthetic")
+    engine = V3Engine()
+    calls: list[str] = []
+
+    def stub(text: str) -> tuple[int, Data]:
+        calls.append(text)
+        return 401, {"sentinel": SENTINEL}
+
+    algo = algorithm(binding, [binding], [stub], v3=engine).test_client()
+    reply = algo.post(
+        INTERNAL,
+        json=payload,
+        headers={"Authorization": "Bearer synthetic"},
+    ).get_json()
+    assert calls == [payload["userInput"]]
+    assert reply["statusCode"] == 203
+    assert reply["resultType"] == "degraded_candidate"
+    assert reply["modelStatus"] == "failed"
+    assert reply["modelError"] == "auth_failed"
+    assert reply["degraded"] is True
+    assert SENTINEL not in json.dumps(reply, ensure_ascii=False)
+
+
+def test_empty_models_returns_500_not_called_v3_blank() -> None:
+    case = next(c for c in CASES if c["case_id"] == "V3-01")
+    payload, directives = parse_v3_directives(case["input"])
+    binding = Binding("tester", directives.binding_endpoints, "synthetic")
+    engine = V3Engine()
+    algo = algorithm(binding, [binding], [], v3=engine).test_client()
+    reply = algo.post(
+        INTERNAL,
+        json=payload,
+        headers={"Authorization": "Bearer synthetic"},
+    ).get_json()
+    assert engine.calls == 0
+    assert engine.rule_calls == 0
+    assert reply["statusCode"] == 500
+    assert reply["modelStatus"] == "not_called"
+    assert reply["error"]["code"] == "INTERNAL"
+    assert_v3_blank_fields(reply)
+
+
+@pytest.mark.parametrize(
+    ("send_result", "expected_http"),
+    [
+        ((502, {"corrupt": True}), 502),
+        (TimeoutError(), 504),
+    ],
+)
+def test_gateway_failure_http_status_and_v3_blank(
+    send_result: Any, expected_http: int
+) -> None:
+    case = next(c for c in CASES if c["case_id"] == "V3-01")
+    payload, directives = parse_v3_directives(case["input"])
+    binding = Binding("tester", directives.binding_endpoints, "synthetic")
+    engine = V3Engine()
+
+    def send(body: Data, token: str) -> tuple[int, Data]:
+        if isinstance(send_result, Exception):
+            raise send_result
+        return (int(send_result[0]), dict(send_result[1]))
+
+    api = orchestrator(binding, send, v3=engine).test_client()
+    resp = api.post(PATH, json=payload, headers=HEADERS)
+    assert resp.status_code == expected_http
+    reply = resp.get_json()
+    assert reply["statusCode"] == 500
+    assert reply["modelStatus"] is None
+    assert reply["error"]["code"] == "INTERNAL"
+    assert_v3_blank_fields(reply)
+
+
+def test_invalid_input_and_bearer_return_v3_blank_fields(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("INFO")
+    case = next(c for c in CASES if c["case_id"] == "V3-01")
+    payload, directives = parse_v3_directives(case["input"])
+    binding = Binding("tester", directives.binding_endpoints, "synthetic")
+    engine = V3Engine(parse_v3_directives(case["input"])[1])
+    algo = algorithm(binding, [binding], [engine.model], v3=engine).test_client()
+    api = orchestrator(binding, lambda _b, _t: (200, {}), v3=engine).test_client()
+
+    bad_input = {**payload, "statusCode": 999}
+    for resp in (
+        api.post(PATH, json=bad_input, headers=HEADERS),
+        algo.post(
+            INTERNAL,
+            json=bad_input,
+            headers={"Authorization": "Bearer synthetic"},
+        ),
+    ):
+        assert resp.status_code == 200
+        reply = resp.get_json()
+        assert reply["statusCode"] == 400
+        assert V3_KEYS <= set(reply)
+        assert_v3_blank_fields(reply)
+
+    auth_resp = algo.post(
+        INTERNAL,
+        json=payload,
+        headers={"Authorization": "Bearer wrong"},
+    )
+    assert auth_resp.status_code == 401
+    reply = auth_resp.get_json()
+    assert reply["statusCode"] == 403
+    assert reply["error"]["code"] == "FORBIDDEN"
+    assert V3_KEYS <= set(reply)
+    assert_v3_blank_fields(reply)
+    assert_audit_whitelist(caplog)

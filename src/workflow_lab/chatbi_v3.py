@@ -135,15 +135,15 @@ class V3Engine:
     model_texts: list[str] = field(default_factory=list)
 
     def model(self, text: str) -> tuple[int, Data]:
-        """Count model calls without ever echoing sentinel text into a response."""
+        """Count model calls and inject sentinel into the transport fault path."""
         self.calls += 1
         self.model_texts.append(text)
         event = self.directives.injected_model_event
         if event == "TimeoutError":
-            raise TimeoutError("timeout")
+            raise TimeoutError((self.sentinel or "timeout") + text)
         if isinstance(event, int):
-            return event, {}
-        return 200, {}
+            return event, {"sentinel": self.sentinel} if self.sentinel else {}
+        return 200, {"sentinel": self.sentinel} if self.sentinel else {}
 
     def blank(
         self,
@@ -216,30 +216,19 @@ class V3Engine:
         """Execute extraction + permission-first perspective conversion."""
         config = cfg or self.directives
         self.rule_calls += 1
-        decision = apply_perspective(
-            extract(text),
-            text,
-            binding_endpoints=binding.endpoints,
-            query_approved=config.query_approved,
-            endpoint_types=config.endpoint_types,
-            injected_endpoint_swap=config.injected_endpoint_swap,
-            scenario=config.injected_scenario,
-            model_event=config.injected_model_event,
-        )
+        kwargs: dict[str, Any] = {
+            "binding_endpoints": binding.endpoints,
+            "query_approved": config.query_approved,
+            "endpoint_types": config.endpoint_types,
+            "injected_endpoint_swap": config.injected_endpoint_swap,
+            "scenario": config.injected_scenario,
+        }
         # Both 403 classes terminate before any model call (contract §2.2 item 4).
-        if decision["statusCode"] == 403:
-            return _envelope(decision, self.submit_calls)
+        preflight = apply_perspective(extract(text), text, **kwargs)
+        if preflight["statusCode"] == 403:
+            return _envelope(preflight, self.submit_calls)
         failure = self._run_model(text, models)
-        if failure and failure != "auth_failed":
-            return _envelope(
-                self.blank(
-                    500,
-                    failure=failure,
-                    state="failed",
-                    view_swap_count=decision["viewSwapCount"],
-                ),
-                self.submit_calls,
-            )
+        decision = apply_perspective(extract(text), text, failure=failure, **kwargs)
         return _envelope(decision, self.submit_calls)
 
     def adapt(self, binding: Binding, body: Data, reply: Data) -> Data:
